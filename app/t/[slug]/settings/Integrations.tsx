@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState, useState, useTransition } from 'react';
+import { billingUrl, friendlyError } from '@/lib/friendly-error';
 import { chooseLinkupAccount, connectIntegration, disconnectIntegration, setAiCredit, setCrmDeleteSync, setCrmSyncFrequency, syncCrmNow } from './actions';
 
 type Provider = 'hubspot' | 'attio' | 'openai' | 'anthropic' | 'linkupapi' | 'clay' | 'slack';
@@ -108,6 +109,8 @@ function Card({ slug, provider, row, blocked }: { slug: string; provider: Provid
   const isCrm = provider === 'hubspot' || provider === 'attio';
   const last = row?.config?.lastSync;
 
+  // AI-fel visas i klartext (t.ex. slut på krediter) i stället för leverantörens råa svar.
+  const fe = connected && row?.last_error && (provider === 'openai' || provider === 'anthropic') ? friendlyError(provider, row.last_error) : null;
   return (
     <div className={`intg ${connected ? 'on' : ''}`}>
       <div className="intg-head">
@@ -121,7 +124,7 @@ function Card({ slug, provider, row, blocked }: { slug: string; provider: Provid
           <div className="muted" style={{ fontSize: 12 }}>{info.what}</div>
         </div>
         <span className={`status-pill ${connected ? (row?.last_error ? 'warn' : 'ok') : ''}`}>
-          {connected ? (row?.last_error ? 'Error on last run' : 'Connected') : 'Not connected'}
+          {connected ? (row?.last_error ? (fe?.badge ?? 'Error on last run') : 'Connected') : 'Not connected'}
         </span>
       </div>
 
@@ -130,8 +133,15 @@ function Card({ slug, provider, row, blocked }: { slug: string; provider: Provid
           {provider !== 'linkupapi' && <><dt>Account</dt><dd>{row!.config.account ?? '–'}</dd></>}
           <dt>Key</dt><dd><code>{row!.secret_hint}</code> · connected by {row!.connected_by}</dd>
           {isCrm && <><dt>Last sync</dt><dd>{row!.last_sync_at ? `${new Date(row!.last_sync_at).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm' })}${last ? ` · ${last.companies} companies, ${last.contacts} contacts` : ''}` : 'Never – click Sync now'}</dd></>}
-          {row!.last_error && <><dt>Error</dt><dd className="err-text">{row!.last_error}</dd></>}
+          {row!.last_error && !fe && <><dt>Error</dt><dd className="err-text">{row!.last_error}</dd></>}
         </dl>
+      )}
+      {fe && (
+        <div className={`intg-alert ${fe.kind}`}>
+          <b>{fe.kind === 'credits' ? '⚠ ' : ''}{fe.title}</b>
+          <p>{fe.text}{fe.kind === 'credits' && billingUrl(provider) && <> <a href={billingUrl(provider)!} target="_blank" rel="noreferrer">Top up at {provider === 'openai' ? 'OpenAI' : 'Anthropic'} ↗</a></>}</p>
+          <details><summary>Technical details{fe.when ? ` · ${fe.when}` : ''}</summary><code>{row!.last_error}</code></details>
+        </div>
       )}
 
       {connected && provider === 'linkupapi' && <LinkupAccount slug={slug} config={row!.config} />}
