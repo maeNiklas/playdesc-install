@@ -15,7 +15,8 @@ import { nameFromEmail } from '../matching';
 import { loadDeskData } from '../desk-data';
 import { getSignalSensitivity } from '../icp';
 import { passesSensitivity, SENSITIVITY } from '../sensitivity';
-import { getSourcingSettings, usageLast24h } from '../signal-sourcing';
+import { checkOpenAiModel, getSourcingSettings, SOURCING_GRADES, SOURCING_TYPES, toModelId, usageLast24h } from '../signal-sourcing';
+import { getIntegrationWithSecret } from '../integrations';
 
 export type McpCtx = { tenant: { id: string; name: string; slug: string }; email: string; origin: string };
 
@@ -318,6 +319,102 @@ export const TOOLS: Tool[] = [
           companies: (data ?? []).map((c: any) => ({ company_id: c.id, name: c.name, domain: c.domain, icp_grade: c.fit_grade, last_searched: c.sourced_at ? String(c.sourced_at).slice(0, 10) : null })),
         },
         settings_url: `${ctx.origin}/t/${ctx.tenant.slug}/signal-sourcing`,
+      };
+    },
+  },
+  {
+    name: 'configure_signal_sourcing', title: 'Turn Signal Sourcing on/off and change its settings',
+    description: 'Changes the Signal Sourcing flow for the workspace (admins only): turn the automatic web search on or off, choose which companies it searches (the audience, companies with certain ICP grades, or all companies), signal types, look-back and re-check days, daily limits and extra instructions. Only the fields you give are changed. To add or remove individual companies use set_signal_sourcing; to see the current setup use get_signal_sourcing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        enabled: { type: 'boolean', description: 'true = turn the automatic flow on, false = turn it off' },
+        target: { type: 'string', enum: ['audience', 'fit', 'all'], description: 'Which companies to search: audience = companies added to Signal Sourcing, fit = companies with the ICP grades in fit_grades, all = all companies' },
+        fit_grades: { type: 'array', items: { type: 'string', enum: [...SOURCING_GRADES] }, description: 'ICP grades to search when target is fit' },
+        signal_types: { type: 'array', minItems: 1, items: { type: 'string', enum: SOURCING_TYPES }, description: 'Signal types to look for' },
+        lookback_days: { type: 'integer', minimum: 1, maximum: 365, description: 'How far back news may be' },
+        recheck_days: { type: 'integer', minimum: 1, maximum: 365, description: 'Days before the same company is searched again' },
+        companies_per_day: { type: 'integer', minimum: 1, maximum: 1000, description: 'Max companies searched per day' },
+        max_tokens_per_day: { type: 'integer', minimum: 1000, maximum: 50000000, description: 'Max OpenAI tokens per day' },
+        instructions: { type: 'string', maxLength: 3000, description: 'Extra instructions for the search (replaces the current text; empty string clears it)' },
+        model: { type: 'string', description: 'OpenAI model ID (empty string = default model)' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    async run(a, ctx) {
+      const db = createAdminClient();
+      const [{ data: m }, { data: pa }] = await Promise.all([
+        db.from('memberships').select('role').eq('tenant_id', ctx.tenant.id).eq('email', ctx.email).maybeSingle(),
+        db.from('platform_admins').select('email').eq('email', ctx.email).maybeSingle(),
+      ]);
+      if (m?.role !== 'superadmin' && !pa) return { error: 'Only admins can change Signal Sourcing. Ask an admin in your workspace.' };
+      const cur = await getSourcingSettings(ctx.tenant.id);
+      const clamp = (v: unknown, min: number, max: number, def: number) => {
+        if (v === undefined || v === null) return def;
+        const n = Math.round(Number(v));
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
+      };
+      const changed: string[] = [];
+      const notes: string[] = [];
+      const row: Record<string, unknown> = {
+        tenant_id: ctx.tenant.id, enabled: cur.enabled, target: cur.target, fit_grades: cur.fit_grades, company_list: '', company_ids: cur.company_ids,
+        signal_types: cur.signal_types, instructions: cur.instructions, lookback_days: cur.lookback_days, recheck_days: cur.recheck_days,
+        companies_per_day: cur.companies_per_day, max_tokens_per_day: cur.max_tokens_per_day, model: cur.model || null,
+      };
+      if (typeof a.enabled === 'boolean') { row.enabled = a.enabled; changed.push('enabled'); }
+      if (a.target !== undefined) {
+        if (!['audience', 'fit', 'all'].includes(a.target)) return { error: 'target must be audience, fit or all.' };
+        row.target = a.target; changed.push('target');
+      }
+      if (a.fit_grades !== undefined) {
+        const g = (Array.isArray(a.fit_grades) ? a.fit_grades : []).map((x: unknown) => String(x).toUpperCase()).filter((x: string) => (SOURCING_GRADES as readonly string[]).includes(x));
+        if (!g.length) return { error: `fit_grades must contain at least one of ${SOURCING_GRADES.join(', ')}.` };
+        row.fit_grades = [...new Set(g)]; changed.push('fit_grades');
+      }
+      if (a.signal_types !== undefined) {
+        const t = (Array.isArray(a.signal_types) ? a.signal_types : []).map(String).filter((x: string) => (SOURCING_TYPES as string[]).includes(x));
+        if (!t.length) return { error: `signal_types must contain at least one of ${SOURCING_TYPES.join(', ')}.` };
+        row.signal_types = [...new Set(t)]; changed.push('signal_types');
+      }
+      for (const [k, min, max] of [['lookback_days', 1, 365], ['recheck_days', 1, 365], ['companies_per_day', 1, 1000], ['max_tokens_per_day', 1000, 50_000_000]] as const) {
+        if (a[k] !== undefined) { row[k] = clamp(a[k], min, max, row[k] as number); changed.push(k); }
+      }
+      if (a.instructions !== undefined) { row.instructions = String(a.instructions ?? '').slice(0, 3000); changed.push('instructions'); }
+      if (a.model !== undefined) {
+        const typed = String(a.model ?? '').trim();
+        let model: string | null = toModelId(typed) || null;
+        if (model) {
+          const intg = await getIntegrationWithSecret(ctx.tenant.id, { provider: 'openai' });
+          const check = intg ? await checkOpenAiModel(intg.secret, model) : { ok: null, suggestions: [] as string[] };
+          if (check.ok === false) return { error: `“${typed}” is not a model ID on the OpenAI account.${check.suggestions.length ? ` Model IDs you can use: ${check.suggestions.join(', ')}.` : ''}` };
+        }
+        row.model = model; changed.push('model');
+      }
+      if (!changed.length) return { error: 'Nothing to change. Give at least one setting, e.g. enabled: true.' };
+      row.updated_by = ctx.email;
+      row.updated_at = new Date().toISOString();
+      const { error } = await db.from('signal_sourcing').upsert(row, { onConflict: 'tenant_id' });
+      if (error) return { error: error.message };
+      if (row.enabled) {
+        const openai = await getIntegrationWithSecret(ctx.tenant.id, { provider: 'openai' });
+        if (!openai) notes.push('No ChatGPT (OpenAI) connection – the flow cannot search until OpenAI is connected under Settings → Integrations.');
+        if (row.target === 'audience') {
+          const { count } = await db.from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', ctx.tenant.id).eq('in_sourcing', true);
+          if (!count) notes.push('The audience is empty – add companies with set_signal_sourcing.');
+        }
+      }
+      const s = await getSourcingSettings(ctx.tenant.id);
+      return {
+        ok: true, changed,
+        settings: {
+          enabled: s.enabled,
+          searches: s.target === 'audience' ? 'companies in the Signal Sourcing audience' : s.target === 'fit' ? `companies with ICP grade ${s.fit_grades.join('/')}` : 'all companies',
+          signal_types: s.signal_types.map((t) => TYPE_LABELS[t] ?? t), look_back_days: s.lookback_days, recheck_after_days: s.recheck_days,
+          limits: { companies_per_day: s.companies_per_day, max_openai_tokens_per_day: s.max_tokens_per_day },
+          instructions: s.instructions || null, model: s.model || 'default',
+        },
+        notes: notes.length ? notes : undefined, settings_url: `${ctx.origin}/t/${ctx.tenant.slug}/signal-sourcing`,
       };
     },
   },

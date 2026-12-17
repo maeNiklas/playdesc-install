@@ -508,7 +508,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               Tools: <code>list_companies</code> (company register), <code>get_summary</code>, <code>get_context</code>, <code>get_listening_brief</code>, <code>get_hot_opportunities</code>, <code>list_signals</code>, <code>get_company</code>, <code>search</code>, <code>fetch</code>,
-              <code>update_signal_status</code> (logs to CRM), <code>add_signal</code>, <code>save_company</code>, <code>save_contact</code>, <code>set_signal_sourcing</code> (add/remove companies in Signal Sourcing) and <code>get_signal_sourcing</code>.
+              <code>update_signal_status</code> (logs to CRM), <code>add_signal</code>, <code>save_company</code>, <code>save_contact</code>, <code>set_signal_sourcing</code> (add/remove companies in Signal Sourcing), <code>configure_signal_sourcing</code> (turn Signal Sourcing on/off and change its settings – admins) and <code>get_signal_sourcing</code>.
             </p>
           </div>}
         </div></div></div>
