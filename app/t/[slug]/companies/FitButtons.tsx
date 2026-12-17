@@ -2,7 +2,26 @@
 
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { evaluateFit, syncCompanyCrm } from './actions';
+import { enrichAllabolag, evaluateFit, syncCompanyCrm } from './actions';
+
+/** Hämta org.nr, omsättning och resultat från allabolag.se (bolagssidan). */
+export function AllabolagButton({ slug, companyId, done, enabled }: { slug: string; companyId: string; done: boolean; enabled: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
+  return (
+    <div className="acts" style={{ alignItems: 'center' }}>
+      <button className="btn" disabled={busy || !enabled} title={enabled ? undefined : 'Connect an AI account under Settings first'} onClick={async () => {
+        setBusy(true); setMsg(null);
+        const r = await enrichAllabolag(slug, companyId);
+        setBusy(false); setMsg(r);
+        if (r.ok) router.refresh();
+      }}>{busy ? 'Searching allabolag.se… (up to a minute)' : done ? '↻ Update from allabolag.se' : '＋ Enrich from allabolag.se'}</button>
+      {msg?.ok && <span className="muted" style={{ fontSize: 12 }}>{msg.ok}</span>}
+      {msg?.error && <span className="err-text" style={{ fontSize: 12 }}>{msg.error}</span>}
+    </div>
+  );
+}
 
 /** Bedöm ett enskilt bolag (bolagssidan). */
 export function EvaluateFitButton({ slug, companyId, done }: { slug: string; companyId: string; done: boolean }) {

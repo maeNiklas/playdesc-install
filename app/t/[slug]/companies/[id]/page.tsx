@@ -14,7 +14,8 @@ import { getTenantContext } from '@/lib/auth';
 import { SOURCE_LABELS, STATUS_LABELS, TYPE_COLOR, TYPE_LABELS } from '@/lib/desk';
 import { getEmailDefaults } from '@/lib/email-settings';
 import { FIT_COLOR, FIT_LABEL, FitRing } from '../../../../components/FitRing';
-import { CrmSyncButton, EvaluateFitButton } from '../FitButtons';
+import { AllabolagButton, CrmSyncButton, EvaluateFitButton } from '../FitButtons';
+import { fmtTkr } from '@/lib/allabolag';
 import { followCompany, setInSourcing } from '../sourcing-actions';
 import { ContactEmailPrefs } from '../../../../components/ContactEmailPrefs';
 import { Sidebar } from '../../../../components/Sidebar';
@@ -28,7 +29,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
   const ctx = await getTenantContext(slug);
   const [{ data: c }, { data: events }, emailDefaults, integrations, { data: activities }] = await Promise.all([
     ctx.supabase.from('companies')
-      .select('id, name, domain, country, description, industry, employees, owner_email, linkedin_url, crm_url, created_at, fit_score, fit_grade, fit_summary, fit_reasons, fit_sources, fit_evaluated_at, fit_evaluated_by, fit_disqualified, fit_disqualified_reason, fit_qualifiers_met, is_reference, reference_note, in_sourcing, unfollowed_at, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at)')
+      .select('id, name, domain, country, description, industry, employees, owner_email, linkedin_url, crm_url, created_at, fit_score, fit_grade, fit_summary, fit_reasons, fit_sources, fit_evaluated_at, fit_evaluated_by, fit_disqualified, fit_disqualified_reason, fit_qualifiers_met, fit_revenue_bonus, org_number, revenue_tkr, profit_tkr, financial_year, financials_source_url, financials_at, revenue_icp_match, revenue_icp_note, is_reference, reference_note, in_sourcing, unfollowed_at, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at)')
       .eq('tenant_id', ctx.tenant.id).eq('id', id).maybeSingle(),
     ctx.supabase.from('events')
       .select('id, type, title, summary, details, subject, url, occurred_at, source, status, contact_id')
@@ -41,6 +42,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
   const linkedin = integrations.some((i) => i.provider === 'linkupapi');
   const clay = integrations.some((i) => i.provider === 'clay');
   const crmRow = integrations.find((i) => i.kind === 'crm');
+  const hasAi = integrations.some((i) => i.kind === 'ai') || Boolean(process.env.ANTHROPIC_API_KEY);
   const blocklist = await listBlocklist(ctx.tenant.id);
   const blockedOf = blocklist.length ? blockMatcher(blocklist) : null;
   if (!c) notFound();
@@ -64,7 +66,19 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
               {c.owner_email && <><dt>Owner</dt><dd>{c.owner_email}</dd></>}
               {c.linkedin_url && <><dt>LinkedIn</dt><dd><a href={c.linkedin_url} target="_blank" rel="noreferrer">{c.linkedin_url}</a></dd></>}
               {c.crm_url && <><dt>CRM</dt><dd><a href={c.crm_url} target="_blank" rel="noreferrer">Open in CRM</a></dd></>}
+              {c.org_number && <><dt>Org. number</dt><dd>{c.org_number}</dd></>}
+              {c.revenue_tkr != null && <><dt>Revenue{c.financial_year ? ` ${c.financial_year}` : ''}</dt><dd>
+                <b>{fmtTkr(c.revenue_tkr)}</b>
+                {c.revenue_icp_match === true && <span className="qual-chip" style={{ marginLeft: 8 }} title={c.revenue_icp_note ?? undefined}>✓ Matches ICP{c.fit_revenue_bonus ? ` · +${c.fit_revenue_bonus} fit points` : ''}</span>}
+                {c.revenue_icp_match === false && <span className="chip" style={{ marginLeft: 8 }} title={c.revenue_icp_note ?? undefined}>Outside ICP range</span>}
+                {c.revenue_icp_note && <div className="muted" style={{ fontSize: 12 }}>{c.revenue_icp_note}</div>}
+              </dd></>}
+              {c.profit_tkr != null && <><dt>Profit after fin. items</dt><dd style={{ color: c.profit_tkr < 0 ? '#dc2626' : undefined }}>{fmtTkr(c.profit_tkr)}</dd></>}
+              {c.financials_at && <><dt>Financials</dt><dd className="muted" style={{ fontSize: 12 }}>
+                {c.org_number ? <>From {c.financials_source_url ? <a href={c.financials_source_url} target="_blank" rel="noreferrer">allabolag.se</a> : 'allabolag.se'}</> : 'Not found on allabolag.se'} · {new Date(c.financials_at).toLocaleDateString('en-GB', { timeZone: 'Europe/Stockholm', day: 'numeric', month: 'short', year: 'numeric' })}
+              </dd></>}
             </dl>
+            <AllabolagButton slug={slug} companyId={c.id} done={Boolean(c.org_number)} enabled={hasAi} />
             {linkedin && <div><EnrichFromLinkedIn slug={slug} companyId={c.id} /></div>}
             {crmRow && <CrmSyncButton slug={slug} companyId={c.id} label={crmRow.provider === 'hubspot' ? 'HubSpot' : 'Attio'} />}
             {c.unfollowed_at ? (

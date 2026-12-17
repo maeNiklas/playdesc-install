@@ -6,11 +6,13 @@ export const DEFAULT_MODELS = { openai: 'gpt-4.1-mini', anthropic: 'claude-sonne
 
 export type WebSource = { url: string; title: string | null };
 export type WebSearchResult = { text: string; sources: WebSource[] };
+/** domains: sök bara på dessa webbplatser (t.ex. allabolag.se). */
+export type SearchOpts = { domains?: string[] };
 export type AiClient = {
   provider: 'openai' | 'anthropic'; label: string;
   complete(prompt: string, maxTokens?: number): Promise<string>;
   /** Svarar på en fråga med hjälp av leverantörens inbyggda webbsökning. */
-  searchWeb(prompt: string): Promise<WebSearchResult>;
+  searchWeb(prompt: string, opts?: SearchOpts): Promise<WebSearchResult>;
   /** Modellen som faktiskt användes (kan vara standardmodellen om den sparade har pensionerats). */
   usedModel?: () => string;
 };
@@ -43,11 +45,12 @@ export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model
         report(String(d.model ?? model ?? DEFAULT_MODELS.openai), Number(d.usage?.prompt_tokens ?? 0), Number(d.usage?.completion_tokens ?? 0));
         return String(d.choices?.[0]?.message?.content ?? '');
       },
-      async searchWeb(prompt) {
+      async searchWeb(prompt, opts) {
+        // Domänfiltret finns bara i web_search (inte i den äldre web_search_preview).
         const call = (tool: string) => fetch('https://api.openai.com/v1/responses', {
           method: 'POST', cache: 'no-store',
           headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model: model || DEFAULT_MODELS.openai, tools: [{ type: tool }], input: prompt }),
+          body: JSON.stringify({ model: model || DEFAULT_MODELS.openai, tools: [{ type: tool, ...(opts?.domains?.length && tool === 'web_search' ? { filters: { allowed_domains: opts.domains } } : {}) }], input: prompt }),
         });
         let r = await call('web_search');
         if (r.status === 400) r = await call('web_search_preview');
@@ -108,12 +111,12 @@ export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model
       }
       throw new Error('The AI ran out of room before answering. Try again.');
     },
-    async searchWeb(prompt) {
+    async searchWeb(prompt, opts) {
       const messages: any[] = [{ role: 'user', content: prompt }];
       const parts: string[] = [];
       const sources: WebSource[] = [];
       for (let turn = 0; turn < 4; turn++) {
-        const r = await post((m) => ({ model: m, max_tokens: 8000, messages, tools: [{ type: anthropicSearchTool(m), name: 'web_search', max_uses: 6 }] }));
+        const r = await post((m) => ({ model: m, max_tokens: 8000, messages, tools: [{ type: anthropicSearchTool(m), name: 'web_search', max_uses: 6, ...(opts?.domains?.length ? { allowed_domains: opts.domains } : {}) }] }));
         if (!r.ok) throw new Error(`Anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
         const d = await r.json();
         report(current, Number(d.usage?.input_tokens ?? 0) + Number(d.usage?.cache_read_input_tokens ?? 0) + Number(d.usage?.cache_creation_input_tokens ?? 0), Number(d.usage?.output_tokens ?? 0),
@@ -202,7 +205,7 @@ export async function getAi(tenantId: string): Promise<AiClient | null> {
     get provider() { return clients[active].ai.provider; },
     get label() { return clients[active].ai.label; },
     complete: (prompt, maxTokens) => withFallback((ai) => ai.complete(prompt, maxTokens)),
-    searchWeb: (prompt) => withFallback((ai) => ai.searchWeb(prompt)),
+    searchWeb: (prompt, opts) => withFallback((ai) => ai.searchWeb(prompt, opts)),
     usedModel: () => clients[active].ai.usedModel?.() ?? (clients[active].c.model || DEFAULT_MODELS[clients[active].c.provider]),
   } as AiClient;
 }
