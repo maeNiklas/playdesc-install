@@ -33,6 +33,7 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
     count(db.from('contacts').select('id', { count: 'exact', head: true }).eq('tenant_id', t)),
     count(db.from('scheduled_emails').select('id', { count: 'exact', head: true }).eq('tenant_id', t).eq('status', 'scheduled')),
   ]);
+  const liActive = await count(db.from('linkedin_outreach').select('id', { count: 'exact', head: true }).eq('tenant_id', t).in('status', ['invite_pending', 'message_scheduled', 'sending']));
   const has = (p: string) => integrations.some((i) => i.provider === p);
   // Alla anslutna AI-tjänster visas; den som används (senast uppdaterad) står först.
   const aiLabels = integrations.filter((i) => i.kind === 'ai')
@@ -150,6 +151,17 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
             <span className="home-hero-btn">Start →</span>
           </Link>
 
+          <Link href={`${base}/linkedin`} className="home-channel li">
+            <span className="home-channel-logo" aria-hidden="true">in</span>
+            <span className="home-hero-text">
+              <strong>LinkedIn</strong>
+              <span>{has('linkupapi')
+                ? `Connection requests, follow-up messages and contacts on LinkedIn${liActive ? ` · ${liActive} in progress` : ''}.`
+                : 'Connect your LinkedIn account to send connection requests and messages from playdesc.'}</span>
+            </span>
+            <span className="home-channel-btn">Open channel →</span>
+          </Link>
+
           <div className="home-cards">
             {cards.map((c) => (
               <Link key={c.href} href={c.href} className="home-card">
@@ -222,6 +234,11 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
 .home-hero { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 12px; color: #fff; text-decoration: none;
   background: linear-gradient(100deg, #0b1220 0%, #0c2a4d 45%, #0369a1 100%); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .home-hero:hover { filter: brightness(1.08); }
+.home-channel { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-radius: 12px; text-decoration: none; color: #fff; background: linear-gradient(120deg, #0a66c2, #004182); box-shadow: 0 6px 18px rgba(10,102,194,.18); }
+.home-channel:hover { filter: brightness(1.08); }
+.home-channel-logo { width: 40px; height: 40px; flex: none; border-radius: 9px; display: grid; place-items: center; background: #fff; color: #0a66c2; font: 800 20px Arial, sans-serif; }
+.home-channel .home-hero-text strong { font-size: 16px; }
+.home-channel-btn { flex: none; background: #fff; color: #0a66c2; font-weight: 600; padding: 7px 14px; border-radius: 999px; font-size: 14px; }
 .home-hero-ico { width: 40px; height: 40px; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: 20px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.18); }
 .home-hero-text { display: grid; gap: 3px; flex: 1; min-width: 0; }
 .home-hero-text strong { font-size: 17px; }
@@ -262,7 +279,7 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
 .home-bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .home-bar > span { display: block; height: 100%; border-radius: 999px; }
 @media (max-width: 1000px) { .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .home-panel { grid-template-columns: 1fr; } }
-@media (max-width: 560px) { .home-cards { grid-template-columns: 1fr; } .home-hero { flex-wrap: wrap; } }
+@media (max-width: 560px) { .home-cards { grid-template-columns: 1fr; } .home-hero, .home-channel { flex-wrap: wrap; } }
 `}</style>
     </div>
   );

@@ -308,7 +308,7 @@ export function Integrations({ slug, rows }: { slug: string; rows: IntegrationVi
           <Card slug={slug} provider="anthropic" row={get('anthropic')} />
         </div>
       </div>
-      <div className="card">
+      <div className="card" id="linkupapi">
         <h2>LinkedIn data</h2>
         <p className="muted" style={{ margin: 0 }}>
           Find decision makers at a company and enrich company facts from LinkedIn – from the signal drawer and the company page.
