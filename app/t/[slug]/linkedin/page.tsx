@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getTenantContext } from '@/lib/auth';
 import { getIntegrationWithSecret, listIntegrations } from '@/lib/integrations';
-import { linkupClient } from '@/lib/linkup';
+import { linkedInConnectionCount, linkupClient } from '@/lib/linkup';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { LinkedInSidebar } from '../../../components/LinkedInSidebar';
 import { fmtDate, LI_CSS, outreachCounts, StatusChip } from './shared';
@@ -25,13 +25,13 @@ export default async function LinkedInOverview({ params }: { params: Promise<{ s
   ]);
   const row = integrations.find((i) => i.provider === 'linkupapi');
   const profile = row?.config?.profile as { name: string; headline: string | null; url: string | null; picture: string | null } | undefined;
-  const credits = row ? await (async () => {
+  const [connections, credits] = await Promise.all([row ? linkedInConnectionCount(t) : Promise.resolve(null), row ? (async () => {
     try {
       const intg = await getIntegrationWithSecret(t, { provider: 'linkupapi' });
       if (!intg) return null;
       return await Promise.race([linkupClient(intg.secret).credits(), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
     } catch { return null; }
-  })() : null;
+  })() : Promise.resolve(null)]);
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const sentRequests = counts.invite_pending + counts.connected + counts.message_scheduled + counts.sending + counts.message_sent + counts.expired;
@@ -42,7 +42,8 @@ export default async function LinkedInOverview({ params }: { params: Promise<{ s
     { label: 'Messages scheduled', value: counts.message_scheduled + counts.sending, href: `${li}/outreach?status=message_scheduled` },
     { label: 'Messages sent', value: counts.message_sent, href: `${li}/outreach?status=message_sent` },
     { label: 'Acceptance rate', value: acceptRate == null ? '–' : `${acceptRate}%`, href: `${li}/outreach` },
-    { label: 'Contacts with LinkedIn', value: withLi, href: `${li}/contacts` },
+    { label: 'Your LinkedIn connections', value: connections ? connections.count : '–', href: profile?.url ?? `${li}/contacts` },
+    { label: 'Contacts in playdesc with a LinkedIn profile', value: withLi, href: `${li}/contacts` },
   ];
 
   return (

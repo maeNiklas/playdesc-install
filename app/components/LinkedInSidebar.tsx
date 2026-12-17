@@ -25,7 +25,7 @@ export function LinkedInSidebar({ email, tenant, canManage, active }: { email: s
       <nav className="navgroup" aria-label="LinkedIn">
         {item('overview', li, '◎', 'Overview')}
         {item('outreach', `${li}/outreach`, '✉', 'Outreach')}
-        {item('contacts', `${li}/contacts`, '👤', 'Contacts on LinkedIn')}
+        {item('contacts', `${li}/contacts`, '👤', 'Contacts in playdesc')}
       </nav>
       <nav className="navgroup" aria-label="Find people">
         <div className="navlabel">Find people</div>

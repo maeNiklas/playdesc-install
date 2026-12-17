@@ -1,5 +1,6 @@
 import 'server-only';
 import { getIntegrationWithSecret, markIntegration } from './integrations';
+import { createAdminClient } from './supabase/admin';
 
 // LinkupAPI v2 (LinkedIn-data). Auth: header x-api-key. Alla LinkedIn-anrop går via ett anslutet
 // LinkedIn-konto hos LinkupAPI (account_id) och har formen { account_id, action, params }.
@@ -107,6 +108,12 @@ export function linkupClient(apiKey: string, accountId?: string | null) {
       const p = d.profile ?? d;
       return { connected: connectionState(p), raw: slimProfile(p) };
     },
+    /** Antal 1:a gradens kontakter på kontot (LinkedIn räknar dem; vi hämtar bara en post). */
+    async connectionCount(): Promise<number | null> {
+      const d = await action('/network', 'list_connections', { count: 1 });
+      const n = Number(d.total_available_results ?? d.total);
+      return Number.isFinite(n) ? n : null;
+    },
     /** Skickar kontaktförfrågan, valfritt med en notering (max 300 tecken). */
     async invite(profileUrl: string, note?: string | null) {
       return action('/network', 'invite', { profile_url: profileUrl, message: note ? note.slice(0, 300) : undefined });
@@ -142,6 +149,30 @@ export async function getLinkup(tenantId: string) {
     fail: (e: unknown) => markIntegration(tenantId, 'linkupapi', { last_error: String((e as any)?.message ?? e).slice(0, 300) }),
     ok: () => markIntegration(tenantId, 'linkupapi', { last_error: null, last_sync_at: new Date().toISOString() }),
   };
+}
+
+/**
+ * Antal LinkedIn-kontakter, sparat i integrationens config i högst 12 timmar så att LinkedIn inte frågas vid varje sidvisning.
+ * Returnerar senast kända värde om LinkupAPI inte svarar.
+ */
+export async function linkedInConnectionCount(tenantId: string): Promise<{ count: number; at: string } | null> {
+  const db = createAdminClient();
+  const { data } = await db.from('tenant_integrations').select('config').eq('tenant_id', tenantId).eq('provider', 'linkupapi').maybeSingle();
+  if (!data) return null;
+  const config: Record<string, any> = { ...((data.config as any) ?? {}) };
+  const cached = config.connections as { count: number; at: string } | undefined;
+  if (cached && Date.now() - Date.parse(cached.at) < 12 * 3600_000) return cached;
+  const li = await getLinkup(tenantId);
+  if (!li) return cached ?? null;
+  try {
+    const n = await Promise.race([li.connectionCount(), new Promise<null>((r) => setTimeout(() => r(null), 6000))]);
+    if (n == null) return cached ?? null;
+    config.connections = { count: n, at: new Date().toISOString() };
+    await db.from('tenant_integrations').update({ config }).eq('tenant_id', tenantId).eq('provider', 'linkupapi');
+    return config.connections;
+  } catch {
+    return cached ?? null;
+  }
 }
 
 /** Tolkar LinkupAPI:s olika sätt att ange kontaktgrad. true = 1:a gradens kontakt. */

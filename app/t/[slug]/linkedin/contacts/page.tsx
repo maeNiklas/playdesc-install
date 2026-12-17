@@ -44,7 +44,8 @@ export default async function LinkedInContacts({ params, searchParams }: { param
         <div className="topbar"><div className="crumb li-top"><span className="li-logo">in</span>LinkedIn · Contacts</div></div>
         <div className="page"><div className="page-inner wide">
           <div className="card">
-            <h2>Contacts with a LinkedIn profile ({total.toLocaleString('en-GB')})</h2>
+            <h2>Contacts in playdesc with a LinkedIn profile ({total.toLocaleString('en-GB')})</h2>
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>People in your playdesc database (from your CRM, Clay and Source) that have a LinkedIn profile – not your whole LinkedIn network.</p>
             <form className="inline" style={{ gap: 8 }}>
               <input name="q" defaultValue={sp.q ?? ''} placeholder="Search name or title" style={{ maxWidth: 280 }} />
               {sp.show && <input type="hidden" name="show" value={sp.show} />}
