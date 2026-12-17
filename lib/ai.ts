@@ -1,5 +1,6 @@
 import 'server-only';
 import { getIntegrationWithSecret, markIntegration } from './integrations';
+import { recordAiUsage, type AiUsage } from './ai-usage';
 
 export const DEFAULT_MODELS = { openai: 'gpt-4.1-mini', anthropic: 'claude-sonnet-5-5' } as const;
 
@@ -26,7 +27,8 @@ export const anthropicSearchTool = (model: string) =>
 // Modeller som har adaptivt tänkande och effort-parametern (4.6 och senare).
 const anthropicThinks = (model: string) => /fable|mythos|opus-5|opus-4-[678]|sonnet-5|sonnet-4-6|haiku-5/.test(model);
 
-export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model?: string): AiClient {
+export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model?: string, onUsage?: (u: AiUsage) => void): AiClient {
+  const report = (m: string, tokensIn: number, tokensOut: number, searches = 0) => { try { onUsage?.({ provider, model: m, tokensIn, tokensOut, searches }); } catch { /* ignoreras */ } };
   if (provider === 'openai') {
     return {
       provider, label: 'ChatGPT',
@@ -38,6 +40,7 @@ export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model
         });
         if (!r.ok) throw new Error(`OpenAI ${r.status}: ${(await r.text()).slice(0, 200)}`);
         const d = await r.json();
+        report(String(d.model ?? model ?? DEFAULT_MODELS.openai), Number(d.usage?.prompt_tokens ?? 0), Number(d.usage?.completion_tokens ?? 0));
         return String(d.choices?.[0]?.message?.content ?? '');
       },
       async searchWeb(prompt) {
@@ -50,6 +53,8 @@ export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model
         if (r.status === 400) r = await call('web_search_preview');
         if (!r.ok) throw new Error(`OpenAI ${r.status}: ${(await r.text()).slice(0, 300)}`);
         const d = await r.json();
+        report(String(d.model ?? model ?? DEFAULT_MODELS.openai), Number(d.usage?.input_tokens ?? 0), Number(d.usage?.output_tokens ?? 0),
+          (d.output ?? []).filter((i: any) => i.type === 'web_search_call').length);
         const parts: string[] = [];
         const sources: WebSource[] = [];
         for (const item of d.output ?? []) {
@@ -95,6 +100,7 @@ export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model
         const r = await post((m) => body(m, extra));
         if (!r.ok) throw new Error(`Anthropic ${r.status}: ${(await r.text()).slice(0, 200)}`);
         const d = await r.json();
+        report(current, Number(d.usage?.input_tokens ?? 0) + Number(d.usage?.cache_read_input_tokens ?? 0) + Number(d.usage?.cache_creation_input_tokens ?? 0), Number(d.usage?.output_tokens ?? 0));
         if (d.stop_reason === 'refusal') throw new Error('The AI declined this request.');
         const text = (d.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => String(b.text ?? '')).join('');
         if (text.trim() && d.stop_reason !== 'max_tokens') return text;
@@ -110,6 +116,8 @@ export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model
         const r = await post((m) => ({ model: m, max_tokens: 8000, messages, tools: [{ type: anthropicSearchTool(m), name: 'web_search', max_uses: 6 }] }));
         if (!r.ok) throw new Error(`Anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
         const d = await r.json();
+        report(current, Number(d.usage?.input_tokens ?? 0) + Number(d.usage?.cache_read_input_tokens ?? 0) + Number(d.usage?.cache_creation_input_tokens ?? 0), Number(d.usage?.output_tokens ?? 0),
+          Number(d.usage?.server_tool_use?.web_search_requests ?? 0));
         for (const b of d.content ?? []) {
           if (b.type === 'text') {
             parts.push(String(b.text ?? ''));
@@ -169,7 +177,8 @@ async function noteFallback(tenantId: string, from: Candidate, to: Candidate, e:
 export async function getAi(tenantId: string): Promise<AiClient | null> {
   const list = await aiCandidates(tenantId);
   if (!list.length) return null;
-  const clients = list.map((c) => ({ c, ai: aiClientFor(c.provider, c.key, c.model) }));
+  const onUsage = (u: AiUsage) => { void recordAiUsage(tenantId, u); };
+  const clients = list.map((c) => ({ c, ai: aiClientFor(c.provider, c.key, c.model, onUsage) }));
   if (clients.length === 1) return clients[0].ai;
   let active = 0;
   async function withFallback<T>(fn: (ai: AiClient) => Promise<T>): Promise<T> {

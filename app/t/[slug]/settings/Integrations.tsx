@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useState, useTransition } from 'react';
-import { chooseLinkupAccount, connectIntegration, disconnectIntegration, setCrmDeleteSync, setCrmSyncFrequency, syncCrmNow } from './actions';
+import { chooseLinkupAccount, connectIntegration, disconnectIntegration, setAiCredit, setCrmDeleteSync, setCrmSyncFrequency, syncCrmNow } from './actions';
 
 type Provider = 'hubspot' | 'attio' | 'openai' | 'anthropic' | 'linkupapi' | 'clay' | 'slack';
 export type IntegrationView = {
@@ -135,6 +135,7 @@ function Card({ slug, provider, row, blocked }: { slug: string; provider: Provid
       )}
 
       {connected && provider === 'linkupapi' && <LinkupAccount slug={slug} config={row!.config} />}
+      {connected && (provider === 'openai' || provider === 'anthropic') && <AiCredit slug={slug} provider={provider} config={row!.config} />}
 
       <div className="acts">
         {connected && isCrm && (
@@ -200,6 +201,29 @@ function Card({ slug, provider, row, blocked }: { slug: string; provider: Provid
 }
 
 /** Hur ofta CRM:et synkas automatiskt. */
+/** Saldot hos AI-leverantören, som startsidan räknar ner från. */
+function AiCredit({ slug, provider, config }: { slug: string; provider: 'openai' | 'anthropic'; config: any }) {
+  const [state, action, pending] = useActionState(setAiCredit.bind(null, slug, provider), null as null | { ok?: string; error?: string });
+  const url = provider === 'openai' ? 'https://platform.openai.com/settings/organization/billing/overview' : 'https://console.anthropic.com/settings/billing';
+  const set = typeof config?.creditBalanceUsd === 'number';
+  return (
+    <form action={action} className="ai-credit">
+      <label htmlFor={`cr-${provider}`}>Credit balance (USD)</label>
+      <div className="ai-credit-row">
+        <input id={`cr-${provider}`} name="balance" inputMode="decimal" placeholder="e.g. 25" defaultValue={set ? String(config.creditBalanceUsd) : ''} style={{ width: 110 }} />
+        <button className="btn" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>
+        <a href={url} target="_blank" rel="noreferrer" className="muted" style={{ fontSize: 12 }}>See balance at {provider === 'openai' ? 'OpenAI' : 'Anthropic'} ↗</a>
+      </div>
+      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+        {set ? `Entered ${new Date(config.creditSetAt).toLocaleDateString('en-GB')}. ` : ''}
+        Write what your account has left. playdesc counts down with an estimate of what it uses, shown on Home. Update it when you top up. Leave empty to stop tracking.
+      </p>
+      {state?.error && <p className="err-text" style={{ margin: 0, fontSize: 12 }}>{state.error}</p>}
+      {state?.ok && <p className="muted" style={{ margin: 0, fontSize: 12 }}>{state.ok}</p>}
+    </form>
+  );
+}
+
 function CrmSyncFrequency({ slug, label, value }: { slug: string; label: string; value: 'daily' | 'weekly' | 'manual' }) {
   const [v, setV] = useState(value);
   const [busy, start] = useTransition();
@@ -273,7 +297,7 @@ export function Integrations({ slug, rows }: { slug: string; rows: IntegrationVi
         {crm && <CrmSyncFrequency slug={slug} label={INFO[crm.provider].label} value={crm.config?.syncFrequency === 'weekly' || crm.config?.syncFrequency === 'manual' ? crm.config.syncFrequency : 'daily'} />}
         {crm && <CrmDeleteToggle slug={slug} label={INFO[crm.provider].label} on={crm.config?.deleteInCrm === true} />}
       </div>
-      <div className="card">
+      <div className="card" id="ai">
         <h2>AI</h2>
         <p className="muted" style={{ margin: 0 }}>
           Used to turn pasted research into signals and to write email drafts in Opportunity Desk.

@@ -39,6 +39,12 @@ export function linkupClient(apiKey: string, accountId?: string | null) {
   }
 
   return {
+    /** Kreditsaldot för nyckeln. unlimited = kontoplan utan kreditgräns för LinkedIn-anrop. */
+    async credits(): Promise<{ credits: number | null; unlimited: boolean }> {
+      const d = await call('GET', '/credits');
+      const n = Number(d.credits ?? d.balance ?? d.remaining);
+      return { credits: Number.isFinite(n) ? n : null, unlimited: d.unlimited_usage === true };
+    },
     /** LinkedIn-konton som är anslutna till nyckeln. Används bara för att hitta rätt konto – listan sparas inte. */
     async listAccounts(): Promise<LinkupAccount[]> {
       const d = await call('GET', '/accounts?limit=100&offset=0');

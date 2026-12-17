@@ -153,6 +153,11 @@ export async function connectIntegration(slug: string, provider: Provider, _: un
     return { error: `Could not connect to ${meta.label}: ${String(e?.message ?? e).slice(0, 200)}` };
   }
 
+  // Ett angivet kreditsaldo för AI behålls när nyckeln byts.
+  if (meta.kind === 'ai') {
+    const prev = (await db.from('tenant_integrations').select('config').eq('tenant_id', ctx.tenant.id).eq('provider', provider).maybeSingle()).data?.config as any;
+    if (prev?.creditBalanceUsd != null) config = { ...config, creditBalanceUsd: prev.creditBalanceUsd, creditSetAt: prev.creditSetAt };
+  }
   const { error } = await db.from('tenant_integrations').upsert({
     tenant_id: ctx.tenant.id, provider, kind: meta.kind, secret_enc: encrypt(stored), secret_hint: storedHint,
     config: { ...config, account }, last_error: null, connected_by: ctx.email, updated_at: new Date().toISOString(),
@@ -183,6 +188,29 @@ export async function syncCrmNow(slug: string) {
     revalidatePath(`/t/${slug}/settings`);
     return { error: String(e?.message ?? e).slice(0, 300) };
   }
+}
+
+/** Kreditsaldot hos OpenAI/Anthropic som användaren ser hos leverantören. Appen räknar ner från det med sin egen förbrukning. */
+export async function setAiCredit(slug: string, provider: 'openai' | 'anthropic', _: unknown, fd: FormData) {
+  const ctx = await guard(slug);
+  if (provider !== 'openai' && provider !== 'anthropic') return { error: 'Unknown provider.' };
+  const raw = String(fd.get('balance') ?? '').trim().replace(/[$\s]/g, '').replace(',', '.');
+  const db = createAdminClient();
+  const { data } = await db.from('tenant_integrations').select('config').eq('tenant_id', ctx.tenant.id).eq('provider', provider).maybeSingle();
+  if (!data) return { error: 'Connect the AI first.' };
+  const config: Record<string, unknown> = { ...((data.config as any) ?? {}) };
+  if (!raw) { delete config.creditBalanceUsd; delete config.creditSetAt; }
+  else {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) return { error: 'Write the balance in US dollars, e.g. 25 or 12.50.' };
+    config.creditBalanceUsd = Math.round(n * 100) / 100;
+    config.creditSetAt = new Date().toISOString();
+  }
+  const { error } = await db.from('tenant_integrations').update({ config }).eq('tenant_id', ctx.tenant.id).eq('provider', provider);
+  if (error) return { error: error.message };
+  revalidatePath(`/t/${slug}/settings`);
+  revalidatePath(`/t/${slug}/home`);
+  return { ok: raw ? 'Saved. The balance now counts down as playdesc uses the AI.' : 'Balance removed.' };
 }
 
 /** Hur ofta CRM:et synkas automatiskt: en gång per dygn, en gång i veckan eller bara på begäran. */

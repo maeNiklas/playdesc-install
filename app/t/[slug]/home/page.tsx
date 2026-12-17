@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { getTenantContext } from '@/lib/auth';
-import { listIntegrations, PROVIDERS } from '@/lib/integrations';
+import { getIntegrationWithSecret, listIntegrations, PROVIDERS } from '@/lib/integrations';
+import { creditStatus, type CreditStatus } from '@/lib/ai-usage';
+import { linkupClient } from '@/lib/linkup';
 import { listMailboxes } from '@/lib/mailbox';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { Sidebar } from '../../../components/Sidebar';
@@ -47,6 +49,39 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
     { label: 'Slack', ok: has('slack'), detail: has('slack') ? 'Connected' : 'Not connected', href: settings },
   ];
   const ready = connections.filter((c) => c.ok).length;
+
+  // Krediter: uppskattat AI-saldo (angivet i Settings minus appens förbrukning) och LinkupAPI:s saldo direkt från API:t.
+  const aiRows = integrations.filter((i) => i.provider === 'openai' || i.provider === 'anthropic');
+  const linkupRow = integrations.find((i) => i.provider === 'linkupapi');
+  const [aiCredits, linkupCredits] = await Promise.all([
+    Promise.all(aiRows.map((i) => creditStatus(t, i.provider as 'openai' | 'anthropic', i.config))),
+    linkupRow ? (async () => {
+      try {
+        const intg = await getIntegrationWithSecret(t, { provider: 'linkupapi' });
+        if (!intg) return null;
+        return await Promise.race([linkupClient(intg.secret).credits(), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
+      } catch { return null; }
+    })() : Promise.resolve(null),
+  ]);
+  const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-GB')}`;
+  type Credit = { label: string; value: string; sub: string; pct: number | null; tone: 'ok' | 'warn' | 'err' | 'off' };
+  const credits: Credit[] = aiCredits.map((c: CreditStatus): Credit => {
+    const label = c.provider === 'openai' ? 'ChatGPT (OpenAI)' : 'Claude (Anthropic)';
+    if (c.remaining == null) return { label, value: 'Balance not set', sub: `${usd(c.last30d)} used last 30 days`, pct: null, tone: 'off' };
+    const pct = c.balance ? c.remaining / c.balance : 0;
+    const tone = c.remaining <= 0.5 || pct < 0.1 ? 'err' : pct < 0.25 ? 'warn' : 'ok';
+    return {
+      label, value: `≈ ${usd(c.remaining)} left`, pct, tone,
+      sub: `of ${usd(c.balance!)} entered ${new Date(c.balanceSetAt!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${c.daysLeft != null ? ` · lasts ≈ ${c.daysLeft} day${c.daysLeft === 1 ? '' : 's'} at current pace` : ''}`,
+    };
+  });
+  if (linkupRow) {
+    credits.push(linkupCredits
+      ? linkupCredits.unlimited
+        ? { label: 'LinkupAPI', value: 'Unlimited', sub: 'Account plan – LinkedIn calls use no credits', pct: null, tone: 'ok' }
+        : { label: 'LinkupAPI', value: `${(linkupCredits.credits ?? 0).toLocaleString('en-GB')} credits left`, sub: 'From LinkupAPI', pct: null, tone: (linkupCredits.credits ?? 0) < 50 ? 'warn' : 'ok' }
+      : { label: 'LinkupAPI', value: 'Could not read', sub: 'See app.linkupapi.com', pct: null, tone: 'off' });
+  }
 
   const cards = [
     { href: `${base}?view=hot`, icon: '🔥', color: '#f97316', title: 'Which companies are hot?', text: 'Companies with the most and strongest signals right now.' },
@@ -121,6 +156,24 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
             </div>
           </div>
 
+          {credits.length > 0 && <>
+            <div className="home-sec">
+              <h2>Credits</h2>
+              {settings && <Link href={`${settings}#ai`} style={{ fontSize: 12 }}>Update balance</Link>}
+            </div>
+            <div className="home-credits">
+              {credits.map((c) => (
+                <div key={c.label} className="home-credit">
+                  <div className="home-credit-top"><span className="muted">{c.label}</span><span className={`home-credit-dot ${c.tone}`} aria-hidden="true" /></div>
+                  <b className={c.tone === 'off' ? 'muted' : ''}>{c.value}</b>
+                  {c.pct != null && <div className="home-bar"><span className={c.tone} style={{ width: `${Math.max(2, Math.min(100, c.pct * 100))}%` }} /></div>}
+                  <span className="muted" style={{ fontSize: 12 }}>{c.sub}</span>
+                </div>
+              ))}
+            </div>
+            {aiCredits.length > 0 && <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>AI amounts are estimates from playdesc’s own usage at list prices. Your bill at OpenAI or Anthropic is what counts.</p>}
+          </>}
+
           <p className="muted" style={{ fontSize: 13, marginTop: 18 }}>
             Built from your <Link href={`${base}/context`}>Context</Link>, <Link href={`${base}/incoming`}>incoming signals</Link> and
             your <Link href={`${base}/companies`}>companies</Link>. Connect LinkedIn, CRM and the AI under {settings ? <Link href={settings}>Settings</Link> : 'Settings'}.
@@ -163,6 +216,16 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
 .home-conn-row { display: grid; grid-template-columns: 8px auto 1fr; align-items: center; gap: 8px; }
 .home-conn-detail { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .home-dot { width: 8px; height: 8px; border-radius: 50%; }
+.home-credits { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.home-credit { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13px; }
+.home-credit b { font-size: 17px; }
+.home-credit-top { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+.home-credit-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--off); }
+.home-credit-dot.ok, .home-bar .ok { background: var(--ok); }
+.home-credit-dot.warn, .home-bar .warn { background: #f59e0b; }
+.home-credit-dot.err, .home-bar .err { background: #dc2626; }
+.home-bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.home-bar > span { display: block; height: 100%; border-radius: 999px; }
 @media (max-width: 1000px) { .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .home-panel { grid-template-columns: 1fr; } }
 @media (max-width: 560px) { .home-cards { grid-template-columns: 1fr; } .home-hero { flex-wrap: wrap; } }
 `}</style>

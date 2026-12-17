@@ -8,6 +8,7 @@ import { companyNameFromDomain } from './matching';
 import { GenericEventSchema, normalizeDomain } from './normalize.ts';
 import { EVENT_TYPES, TYPE_LABELS, type EventType } from './scoring.ts';
 import { logSignals } from './signal-log';
+import { recordAiUsage } from './ai-usage';
 import { createAdminClient } from './supabase/admin';
 
 export type SourcingTarget = 'fit' | 'audience' | 'all';
@@ -152,13 +153,13 @@ async function openAiSearch(key: string, model: string, prompt: string) {
   const d = await r.json();
   const text = (d.output ?? []).filter((i: any) => i.type === 'message')
     .flatMap((i: any) => (i.content ?? []).filter((c: any) => c.type === 'output_text').map((c: any) => String(c.text ?? ''))).join('');
-  return { text, tokensIn: Number(d.usage?.input_tokens ?? 0), tokensOut: Number(d.usage?.output_tokens ?? 0) };
+  return { text, tokensIn: Number(d.usage?.input_tokens ?? 0), tokensOut: Number(d.usage?.output_tokens ?? 0), searches: (d.output ?? []).filter((i: any) => i.type === 'web_search_call').length };
 }
 
 /** Reserv: samma sökning med Claude och dess webbsökning, när OpenAI saknar krediter. */
 async function anthropicSearch(key: string, model: string, prompt: string) {
   const messages: any[] = [{ role: 'user', content: prompt }];
-  let text = '', tokensIn = 0, tokensOut = 0;
+  let text = '', tokensIn = 0, tokensOut = 0, searches = 0;
   for (let turn = 0; turn < 4; turn++) {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(120_000),
@@ -168,14 +169,15 @@ async function anthropicSearch(key: string, model: string, prompt: string) {
     if (!r.ok) throw new Error(`Anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
     const d = await r.json();
     tokensIn += Number(d.usage?.input_tokens ?? 0); tokensOut += Number(d.usage?.output_tokens ?? 0);
+    searches += Number(d.usage?.server_tool_use?.web_search_requests ?? 0);
     text += (d.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => String(b.text ?? '')).join('');
     if (d.stop_reason !== 'pause_turn') break;
     messages.push({ role: 'assistant', content: d.content });
   }
-  return { text, tokensIn, tokensOut };
+  return { text, tokensIn, tokensOut, searches };
 }
 
-type Searcher = { provider: 'openai' | 'anthropic'; model: string; run: (prompt: string) => Promise<{ text: string; tokensIn: number; tokensOut: number }> };
+type Searcher = { provider: 'openai' | 'anthropic'; model: string; run: (prompt: string) => Promise<{ text: string; tokensIn: number; tokensOut: number; searches: number }> };
 
 /** OpenAI först; Claude som reserv om det är kopplat (eller om bara Claude finns). */
 async function searchers(tenantId: string, s: SourcingSettings): Promise<Searcher[]> {
@@ -248,6 +250,7 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
         }
       }
       run.tokens_in = out.tokensIn; run.tokens_out = out.tokensOut;
+      await recordAiUsage(tenantId, { provider: engines[engine].provider, model: run.model, tokensIn: out.tokensIn, tokensOut: out.tokensOut, searches: out.searches }, 'signal-sourcing');
       const found = parseSignals(out.text);
       run.signals_found = found.length;
       for (const f of found) {
