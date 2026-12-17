@@ -3,12 +3,14 @@ import { getTenantContext } from '@/lib/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { LinkedInSidebar } from '../../../../components/LinkedInSidebar';
 import { fmtDate, LI_CSS, StatusChip } from '../shared';
+import { queueWithTemplate } from '../actions';
+import { SelectAll } from '../SelectAll';
 
 export const dynamic = 'force-dynamic';
 
 const PAGE = 100;
 
-export default async function LinkedInContacts({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; show?: string; p?: string }> }) {
+export default async function LinkedInContacts({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; show?: string; p?: string; ok?: string; err?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const ctx = await getTenantContext(slug);
@@ -18,6 +20,7 @@ export default async function LinkedInContacts({ params, searchParams }: { param
   const page = Math.max(0, Number(sp.p ?? 0) || 0);
   const term = (sp.q ?? '').trim().replace(/[%,()]/g, ' ').slice(0, 80);
 
+  const { data: templates } = await db.from('linkedin_templates').select('id, name').eq('tenant_id', t).order('updated_at', { ascending: false });
   // Personer som vi har haft LinkedIn-utskick till (senaste status per person).
   const { data: outs } = await db.from('linkedin_outreach').select('contact_id, status, created_at').eq('tenant_id', t).not('contact_id', 'is', null).order('created_at', { ascending: false }).limit(5000);
   const latest = new Map<string, { status: string; created_at: string }>();
@@ -55,14 +58,29 @@ export default async function LinkedInContacts({ params, searchParams }: { param
               <Link href={link({ show: undefined, p: undefined })} aria-current={!sp.show ? 'page' : undefined}>Everyone</Link>
               <Link href={link({ show: 'contacted', p: undefined })} aria-current={sp.show === 'contacted' ? 'page' : undefined}>Contacted on LinkedIn ({latest.size})</Link>
             </div>
+            {sp.ok && <div className="notice">{sp.ok} <Link href={`${base}/linkedin/outreach?status=queued`}>See the queue →</Link></div>}
+            {sp.err && <div className="notice err">{sp.err}</div>}
             {!rows?.length ? <p className="muted" style={{ margin: 0 }}>No contacts found.</p> : (
+              <form id="li-pick" action={queueWithTemplate.bind(null, slug, link({}))}>
+              <div className="q-bar">
+                <SelectAll formId="li-pick" />
+                {templates?.length ? (
+                  <span className="inline" style={{ gap: 8, marginLeft: 'auto' }}>
+                    <select name="template_id" defaultValue={templates[0].id} aria-label="Message template">
+                      {templates.map((tp) => <option key={tp.id} value={tp.id}>{tp.name}</option>)}
+                    </select>
+                    <button className="btn-primary">Add selected to queue</button>
+                  </span>
+                ) : <span className="muted" style={{ marginLeft: 'auto', fontSize: 13 }}><Link href={`${base}/linkedin/templates`}>Create a message template</Link> to send to the people you tick.</span>}
+              </div>
               <table className="plain">
-                <thead><tr><th>Name</th><th>Company</th><th>LinkedIn</th><th>Outreach</th></tr></thead>
+                <thead><tr><th></th><th>Name</th><th>Company</th><th>LinkedIn</th><th>Outreach</th></tr></thead>
                 <tbody>
                   {rows.map((c: any) => {
                     const o = latest.get(c.id);
                     return (
                       <tr key={c.id}>
+                        <td style={{ width: 28 }}><input type="checkbox" name="ids" value={c.id} aria-label={`Select ${c.full_name}`} disabled={!!o && ['queued', 'invite_pending', 'message_scheduled', 'sending'].includes(o.status)} /></td>
                         <td><b>{c.full_name}</b>{c.title && <div className="muted" style={{ fontSize: 12 }}>{c.title}</div>}</td>
                         <td>{c.company_id ? <Link href={`${base}/companies/${c.company_id}`}>{c.companies?.name ?? 'Company'}</Link> : '–'}</td>
                         <td><a href={c.linkedin_url} target="_blank" rel="noreferrer">Open profile ↗</a></td>
@@ -73,6 +91,7 @@ export default async function LinkedInContacts({ params, searchParams }: { param
                   })}
                 </tbody>
               </table>
+              </form>
             )}
             {total > PAGE && (
               <div className="inline" style={{ gap: 8, fontSize: 13 }}>
@@ -82,7 +101,9 @@ export default async function LinkedInContacts({ params, searchParams }: { param
               </div>
             )}
           </div>
-          <style>{LI_CSS}</style>
+          <style>{LI_CSS + `
+.q-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); margin-bottom: 6px; }
+`}</style>
         </div></div>
       </div>
     </div>

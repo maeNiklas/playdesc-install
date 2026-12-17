@@ -146,7 +146,7 @@ export async function startLinkedInOutreach(slug: string, contactId: string, inp
   if (/\[Your name\]/i.test(note + message)) return { error: 'Replace [Your name] before sending.' };
   const db = createAdminClient();
   const { data: open } = await db.from('linkedin_outreach').select('id').eq('tenant_id', ctx.tenant.id).eq('contact_id', contactId)
-    .in('status', ['invite_pending', 'message_scheduled', 'sending']).limit(1).maybeSingle();
+    .in('status', ['queued', 'invite_pending', 'message_scheduled', 'sending']).limit(1).maybeSingle();
   if (open) return { error: 'There is already an active LinkedIn outreach to this person – cancel it first.' };
   const now = new Date();
   const base = { tenant_id: ctx.tenant.id, company_id: p.company_id, contact_id: p.id, user_email: ctx.email, profile_url: p.linkedin_url, invite_note: note || null, message: message || null, delay_days: delay };
@@ -182,7 +182,7 @@ export async function startLinkedInOutreach(slug: string, contactId: string, inp
 export async function cancelLinkedInOutreach(slug: string, id: string) {
   const ctx = await getTenantContext(slug);
   const { error } = await createAdminClient().from('linkedin_outreach').update({ status: 'cancelled' })
-    .eq('tenant_id', ctx.tenant.id).eq('id', id).in('status', ['invite_pending', 'message_scheduled']);
+    .eq('tenant_id', ctx.tenant.id).eq('id', id).in('status', ['queued', 'invite_pending', 'message_scheduled']);
   if (error) return { error: error.message };
   revalidatePath(`/t/${slug}`, 'layout');
   return { ok: true };

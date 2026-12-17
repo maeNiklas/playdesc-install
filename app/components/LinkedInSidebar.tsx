@@ -5,7 +5,7 @@ import { ChannelTabs } from './ChannelTabs';
 import { signOut } from '../session-actions';
 import { BrandLogo } from './BrandLogo';
 
-export type LinkedInSection = 'overview' | 'outreach' | 'contacts';
+export type LinkedInSection = 'overview' | 'outreach' | 'templates' | 'contacts';
 
 /** Vänstermenyn i LinkedIn-kanalen: ersätter huvudmenyn så länge man är i LinkedIn-ytan. */
 export function LinkedInSidebar({ email, tenant, canManage, active, memberships = [], isPlatformAdmin = false }: { email: string; tenant: TenantRef; canManage?: boolean; active: LinkedInSection; memberships?: Membership[]; isPlatformAdmin?: boolean }) {
@@ -29,7 +29,8 @@ export function LinkedInSidebar({ email, tenant, canManage, active, memberships 
       <ChannelTabs slug={tenant.slug} active="linkedin" />
       <nav className="navgroup" aria-label="LinkedIn">
         {item('overview', li, '◎', 'Overview')}
-        {item('outreach', `${li}/outreach`, '✉', 'Outreach')}
+        {item('outreach', `${li}/outreach`, '✉', 'Outreach & queue')}
+        {item('templates', `${li}/templates`, '✎', 'Message templates')}
         {item('contacts', `${li}/contacts`, '👤', 'Contacts in playdesc')}
       </nav>
       <nav className="navgroup" aria-label="Find people">

@@ -2,6 +2,7 @@ import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 export const LI_STATUS: Record<string, { label: string; color: string; bg: string }> = {
+  queued: { label: 'In queue', color: '#0a66c2', bg: '#e8f1fb' },
   invite_pending: { label: 'Request sent', color: '#92400e', bg: '#fef3c7' },
   connected: { label: 'Connected', color: '#0a66c2', bg: '#dbeafe' },
   message_scheduled: { label: 'Message scheduled', color: '#5b21b6', bg: '#ede9fe' },
