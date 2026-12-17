@@ -32,7 +32,7 @@ export default async function LinkedInOutreach({ params, searchParams }: { param
 
   return (
     <div className="app">
-      <LinkedInSidebar email={ctx.email} tenant={ctx.tenant} canManage={ctx.canManage} active="outreach" />
+      <LinkedInSidebar email={ctx.email} tenant={ctx.tenant} memberships={ctx.memberships} isPlatformAdmin={ctx.isPlatformAdmin} canManage={ctx.canManage} active="outreach" />
       <div className="main">
         <div className="topbar"><div className="crumb li-top"><span className="li-logo">in</span>LinkedIn · Outreach</div></div>
         <div className="page"><div className="page-inner wide">

@@ -48,7 +48,7 @@ export default async function LinkedInOverview({ params }: { params: Promise<{ s
 
   return (
     <div className="app">
-      <LinkedInSidebar email={ctx.email} tenant={ctx.tenant} canManage={ctx.canManage} active="overview" />
+      <LinkedInSidebar email={ctx.email} tenant={ctx.tenant} memberships={ctx.memberships} isPlatformAdmin={ctx.isPlatformAdmin} canManage={ctx.canManage} active="overview" />
       <div className="main">
         <div className="topbar"><div className="crumb li-top"><span className="li-logo">in</span>LinkedIn · Overview</div></div>
         <div className="page"><div className="page-inner">
