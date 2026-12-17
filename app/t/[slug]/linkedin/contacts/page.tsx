@@ -10,6 +10,25 @@ export const dynamic = 'force-dynamic';
 
 const PAGE = 100;
 
+/** Rensar bort emojis och tecken så att namn som "–" räknas som saknade. */
+function cleanName(n: string | null) {
+  const t = (n ?? '').replace(/[^\p{L}\p{N}\s.'-]/gu, '').trim();
+  return /\p{L}/u.test(t) ? t : null;
+}
+/** Namn ur LinkedIn-adressen (linkedin.com/in/anna-svensson-12ab → Anna Svensson) när namnet saknas. */
+function nameFromUrl(url: string | null) {
+  const slug = decodeURIComponent((url ?? '').match(/\/in\/([^/?#]+)/)?.[1] ?? '');
+  const words = slug.split('-').filter((w) => /^\p{L}+$/u.test(w));
+  return words.length ? words.slice(0, 3).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') : null;
+}
+const initials = (n: string | null) => (n ? n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() : '?');
+const PALETTE = [['#e8f1fb', '#0a66c2'], ['#fde8ef', '#be185d'], ['#e7f8ee', '#15803d'], ['#fff3e0', '#c2410c'], ['#efe9fd', '#6d28d9'], ['#e0f7fa', '#0e7490'], ['#fef9c3', '#a16207']];
+function avatarColor(id: string) {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
+
 export default async function LinkedInContacts({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; show?: string; p?: string; ok?: string; err?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
@@ -73,24 +92,36 @@ export default async function LinkedInContacts({ params, searchParams }: { param
                   </span>
                 ) : <span className="muted" style={{ marginLeft: 'auto', fontSize: 13 }}><Link href={`${base}/linkedin/templates`}>Create a message template</Link> to send to the people you tick.</span>}
               </div>
-              <table className="plain">
-                <thead><tr><th></th><th>Name</th><th>Company</th><th>LinkedIn</th><th>Outreach</th></tr></thead>
-                <tbody>
-                  {rows.map((c: any) => {
-                    const o = latest.get(c.id);
-                    return (
-                      <tr key={c.id}>
-                        <td style={{ width: 28 }}><input type="checkbox" name="ids" value={c.id} aria-label={`Select ${c.full_name}`} disabled={!!o && ['queued', 'invite_pending', 'message_scheduled', 'sending'].includes(o.status)} /></td>
-                        <td><b>{c.full_name}</b>{c.title && <div className="muted" style={{ fontSize: 12 }}>{c.title}</div>}</td>
-                        <td>{c.company_id ? <Link href={`${base}/companies/${c.company_id}`}>{c.companies?.name ?? 'Company'}</Link> : '–'}</td>
-                        <td><a href={c.linkedin_url} target="_blank" rel="noreferrer">Open profile ↗</a></td>
-                        <td>{o ? <><StatusChip status={o.status} /> <span className="muted" style={{ fontSize: 12 }}>{fmtDate(o.created_at)}</span></>
-                          : c.company_id ? <Link href={`${base}/companies/${c.company_id}`} style={{ fontSize: 13 }}>Reach out →</Link> : <span className="muted">–</span>}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div className="lc-list">
+                {rows.map((c: any) => {
+                  const o = latest.get(c.id);
+                  const busy = !!o && ['queued', 'invite_pending', 'message_scheduled', 'sending'].includes(o.status);
+                  const real = cleanName(c.full_name);
+                  const name = real ?? nameFromUrl(c.linkedin_url);
+                  const [bg, fg] = avatarColor(c.id);
+                  return (
+                    <label key={c.id} className={`lc-row${busy ? ' busy' : ''}`}>
+                      <input type="checkbox" name="ids" value={c.id} aria-label={`Select ${name ?? 'contact'}`} disabled={busy} />
+                      <span className="lc-av" style={{ background: bg, color: fg }}>{initials(name)}</span>
+                      <span className="lc-who">
+                        <b className={real ? '' : 'muted'} title={real ? undefined : 'Name taken from the LinkedIn address'}>{name ?? 'Name missing'}</b>
+                        {c.title && <span className="lc-title">{c.title}</span>}
+                      </span>
+                      <span className="lc-co">
+                        {c.company_id ? <Link href={`${base}/companies/${c.company_id}`} className="lc-chip" title={c.companies?.name ?? ''}>🏢 {c.companies?.name ?? 'Company'}</Link> : <span className="muted">–</span>}
+                      </span>
+                      <span className="lc-state">
+                        {o ? <><StatusChip status={o.status} /><span className="muted" style={{ fontSize: 11 }}>{fmtDate(o.created_at)}</span></>
+                          : <span className="lc-new">Not contacted</span>}
+                      </span>
+                      <span className="lc-acts">
+                        <a href={c.linkedin_url} target="_blank" rel="noreferrer" className="lc-in" title="Open LinkedIn profile">in</a>
+                        {!o && c.company_id && <Link href={`${base}/companies/${c.company_id}`} className="lc-btn">Reach out →</Link>}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
               </form>
             )}
             {total > PAGE && (
@@ -102,6 +133,27 @@ export default async function LinkedInContacts({ params, searchParams }: { param
             )}
           </div>
           <style>{LI_CSS + `
+.lc-list { display: grid; gap: 6px; }
+.lc-row { display: grid; grid-template-columns: 18px 40px minmax(0, 2.2fr) minmax(0, 1.6fr) minmax(0, 1.1fr) auto; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .15s; }
+.lc-row:hover { border-color: #0a66c2; box-shadow: 0 4px 14px rgba(10, 102, 194, .10); transform: translateY(-1px); }
+.lc-row:has(input:checked) { border-color: #0a66c2; background: #f3f8fd; }
+.lc-row.busy { cursor: default; opacity: .85; }
+.lc-row input { accent-color: #0a66c2; width: 16px; height: 16px; }
+.lc-av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; letter-spacing: .02em; }
+.lc-who { display: grid; min-width: 0; }
+.lc-who b, .lc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-title { font-size: 12px; color: var(--muted); }
+.lc-co { min-width: 0; }
+.lc-chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--hover); color: inherit; text-decoration: none; }
+.lc-chip:hover { background: #e8f1fb; color: #0a66c2; }
+.lc-state { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.lc-new { font-size: 12px; color: var(--muted); }
+.lc-acts { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.lc-in { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; background: #0a66c2; color: #fff !important; font-weight: 800; font-size: 13px; text-decoration: none; font-family: Arial, sans-serif; }
+.lc-in:hover { background: #004182; }
+.lc-btn { font-size: 12px; font-weight: 600; padding: 5px 12px; border-radius: 999px; border: 1px solid #0a66c2; color: #0a66c2; text-decoration: none; white-space: nowrap; }
+.lc-btn:hover { background: #0a66c2; color: #fff; }
+@media (max-width: 760px) { .lc-row { grid-template-columns: 18px 36px 1fr auto; } .lc-co, .lc-state { display: none; } }
 .q-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); margin-bottom: 6px; }
 `}</style>
         </div></div>
