@@ -20,7 +20,7 @@ export const CRON_JOBS: Record<string, { label: string; staleAfterHours: number;
   'send-scheduled': { label: `Sending (email, LinkedIn, ICP – ${every('every 15 min')})`, staleAfterHours: stale(1) },
   'crm-sync': { label: `CRM sync (checked ${every('hourly')})`, staleAfterHours: stale(3), needs: { kind: 'crm' } },
   slack: { label: `Slack (new signals – ${every('every 5 min')})`, staleAfterHours: stale(1), needs: { provider: 'slack' } },
-  'signal-sourcing': { label: `Signal Sourcing (${every('hourly')})`, staleAfterHours: stale(3), needs: { provider: 'openai' } },
+  'signal-sourcing': { label: `Signal Sourcing (${every('hourly')})`, staleAfterHours: stale(3), needs: { kind: 'ai' } },
 };
 const ALERT_COOLDOWN_H = 6;
 
