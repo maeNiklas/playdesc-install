@@ -397,8 +397,8 @@ export const TOOLS: Tool[] = [
       const { error } = await db.from('signal_sourcing').upsert(row, { onConflict: 'tenant_id' });
       if (error) return { error: error.message };
       if (row.enabled) {
-        const openai = await getIntegrationWithSecret(ctx.tenant.id, { provider: 'openai' });
-        if (!openai) notes.push('No ChatGPT (OpenAI) connection – the flow cannot search until OpenAI is connected under Settings → Integrations.');
+        const [openai, claude] = await Promise.all([getIntegrationWithSecret(ctx.tenant.id, { provider: 'openai' }), getIntegrationWithSecret(ctx.tenant.id, { provider: 'anthropic' })]);
+        if (!openai && !claude) notes.push('No AI connection – the flow cannot search until ChatGPT (OpenAI) or Claude (Anthropic) is connected under Settings → Integrations.');
         if (row.target === 'audience') {
           const { count } = await db.from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', ctx.tenant.id).eq('in_sourcing', true);
           if (!count) notes.push('The audience is empty – add companies with set_signal_sourcing.');

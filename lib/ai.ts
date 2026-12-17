@@ -1,5 +1,5 @@
 import 'server-only';
-import { getIntegrationWithSecret } from './integrations';
+import { getIntegrationWithSecret, markIntegration } from './integrations';
 
 export const DEFAULT_MODELS = { openai: 'gpt-4.1-mini', anthropic: 'claude-sonnet-5-5' } as const;
 
@@ -20,7 +20,7 @@ function uniqueSources(list: WebSource[]) {
 }
 
 // Nyare Claude-modeller har webbsökning med dynamisk filtrering; äldre den grundläggande varianten.
-const anthropicSearchTool = (model: string) =>
+export const anthropicSearchTool = (model: string) =>
   /fable|mythos|opus-5|opus-4-[678]|sonnet-5|sonnet-4-6/.test(model) ? 'web_search_20260209' : 'web_search_20250305';
 
 // Modeller som har adaptivt tänkande och effort-parametern (4.6 och senare).
@@ -127,9 +127,71 @@ export function aiClientFor(provider: 'openai' | 'anthropic', key: string, model
   };
 }
 
+/**
+ * Fel som betyder att leverantören inte kan svara just nu: slut på krediter/kvot, för många tokens
+ * (rate limit), betalningsproblem eller överbelastning. Då provar vi den andra AI-leverantören.
+ */
+export function isOutOfCredits(e: unknown) {
+  const m = String((e as any)?.message ?? e ?? '');
+  return /\b(OpenAI|Anthropic) (402|429|529)\b/.test(m)
+    || /insufficient_quota|exceeded your current quota|credit balance|billing|rate_limit|overloaded/i.test(m);
+}
+
+type Candidate = { provider: 'openai' | 'anthropic'; key: string; model?: string; stored: boolean };
+
+/** AI-leverantörer i turordning: den senast sparade kopplingen först, sedan den andra, sist serverns Anthropic-nyckel. */
+export async function aiCandidates(tenantId: string, prefer?: 'openai' | 'anthropic'): Promise<Candidate[]> {
+  const [o, a] = await Promise.all([
+    getIntegrationWithSecret(tenantId, { provider: 'openai' }),
+    getIntegrationWithSecret(tenantId, { provider: 'anthropic' }),
+  ]);
+  const latest = await getIntegrationWithSecret(tenantId, { kind: 'ai' });
+  const list: Candidate[] = [];
+  if (o) list.push({ provider: 'openai', key: o.secret, model: o.config.model, stored: true });
+  if (a) list.push({ provider: 'anthropic', key: a.secret, model: a.config.model, stored: true });
+  else if (process.env.ANTHROPIC_API_KEY) list.push({ provider: 'anthropic', key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL, stored: false });
+  const first = prefer ?? latest?.provider;
+  return list.sort((x, y) => Number(y.provider === first) - Number(x.provider === first));
+}
+
+/** Noterar på kopplingen i Settings att den saknade krediter och att den andra användes. */
+async function noteFallback(tenantId: string, from: Candidate, to: Candidate, e: unknown) {
+  if (!from.stored) return;
+  const other = to.provider === 'openai' ? 'ChatGPT (OpenAI)' : 'Claude (Anthropic)';
+  const msg = `${String((e as any)?.message ?? e).slice(0, 200)} – used ${other} instead (${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC).`;
+  await markIntegration(tenantId, from.provider, { last_error: msg }).catch(() => {});
+}
+
+/**
+ * AI-klient för en kund. Om båda leverantörerna är kopplade och den första har slut på krediter
+ * eller tokens, görs samma anrop automatiskt med den andra.
+ */
 export async function getAi(tenantId: string): Promise<AiClient | null> {
-  const i = await getIntegrationWithSecret(tenantId, { kind: 'ai' });
-  if (i) return aiClientFor(i.provider as 'openai' | 'anthropic', i.secret, i.config.model);
-  if (process.env.ANTHROPIC_API_KEY) return aiClientFor('anthropic', process.env.ANTHROPIC_API_KEY, process.env.ANTHROPIC_MODEL);
-  return null;
+  const list = await aiCandidates(tenantId);
+  if (!list.length) return null;
+  const clients = list.map((c) => ({ c, ai: aiClientFor(c.provider, c.key, c.model) }));
+  if (clients.length === 1) return clients[0].ai;
+  let active = 0;
+  async function withFallback<T>(fn: (ai: AiClient) => Promise<T>): Promise<T> {
+    let lastErr: unknown;
+    for (let i = active; i < clients.length; i++) {
+      try {
+        const out = await fn(clients[i].ai);
+        if (i !== active) active = i;
+        return out;
+      } catch (e) {
+        lastErr = e;
+        if (!isOutOfCredits(e) || i === clients.length - 1) throw e;
+        await noteFallback(tenantId, clients[i].c, clients[i + 1].c, e);
+      }
+    }
+    throw lastErr;
+  }
+  return {
+    get provider() { return clients[active].ai.provider; },
+    get label() { return clients[active].ai.label; },
+    complete: (prompt, maxTokens) => withFallback((ai) => ai.complete(prompt, maxTokens)),
+    searchWeb: (prompt) => withFallback((ai) => ai.searchWeb(prompt)),
+    usedModel: () => clients[active].ai.usedModel?.() ?? (clients[active].c.model || DEFAULT_MODELS[clients[active].c.provider]),
+  } as AiClient;
 }

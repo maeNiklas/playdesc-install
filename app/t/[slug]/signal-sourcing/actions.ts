@@ -55,7 +55,7 @@ export async function saveSourcing(slug: string, fd: FormData) {
 }
 
 const STOP_TEXT: Record<string, string> = {
-  disabled: 'The flow is turned off.', no_openai: 'Connect ChatGPT (OpenAI) under Settings first.',
+  disabled: 'The flow is turned off.', no_openai: 'Connect ChatGPT (OpenAI) or Claude (Anthropic) under Settings first.',
   no_signal_types: 'Choose at least one signal type.', daily_company_limit: 'The daily company limit is reached.',
   daily_token_limit: 'The daily token budget is used up.', nothing_due: 'No companies are due for a check right now.',
   time: 'Stopped after the time limit – the rest is picked up by the hourly run.',

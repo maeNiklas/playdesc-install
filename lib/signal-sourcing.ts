@@ -1,7 +1,7 @@
 import 'server-only';
-import { DEFAULT_MODELS } from './ai';
+import { anthropicSearchTool, DEFAULT_MODELS, isOutOfCredits } from './ai';
 import { contextAsText, getListeningBrief, getTenantContextDoc } from './context';
-import { getIntegrationWithSecret } from './integrations';
+import { getIntegrationWithSecret, markIntegration } from './integrations';
 import { ingestEvent, upsertCompany } from './ingest';
 import { getIntake } from './intake';
 import { companyNameFromDomain } from './matching';
@@ -155,6 +155,47 @@ async function openAiSearch(key: string, model: string, prompt: string) {
   return { text, tokensIn: Number(d.usage?.input_tokens ?? 0), tokensOut: Number(d.usage?.output_tokens ?? 0) };
 }
 
+/** Reserv: samma sökning med Claude och dess webbsökning, när OpenAI saknar krediter. */
+async function anthropicSearch(key: string, model: string, prompt: string) {
+  const messages: any[] = [{ role: 'user', content: prompt }];
+  let text = '', tokensIn = 0, tokensOut = 0;
+  for (let turn = 0; turn < 4; turn++) {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(120_000),
+      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model, max_tokens: 6000, messages, tools: [{ type: anthropicSearchTool(model), name: 'web_search', max_uses: 5 }] }),
+    });
+    if (!r.ok) throw new Error(`Anthropic ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    const d = await r.json();
+    tokensIn += Number(d.usage?.input_tokens ?? 0); tokensOut += Number(d.usage?.output_tokens ?? 0);
+    text += (d.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => String(b.text ?? '')).join('');
+    if (d.stop_reason !== 'pause_turn') break;
+    messages.push({ role: 'assistant', content: d.content });
+  }
+  return { text, tokensIn, tokensOut };
+}
+
+type Searcher = { provider: 'openai' | 'anthropic'; model: string; run: (prompt: string) => Promise<{ text: string; tokensIn: number; tokensOut: number }> };
+
+/** OpenAI först; Claude som reserv om det är kopplat (eller om bara Claude finns). */
+async function searchers(tenantId: string, s: SourcingSettings): Promise<Searcher[]> {
+  const [o, a] = await Promise.all([
+    getIntegrationWithSecret(tenantId, { provider: 'openai' }),
+    getIntegrationWithSecret(tenantId, { provider: 'anthropic' }),
+  ]);
+  const list: Searcher[] = [];
+  if (o) {
+    const model = toModelId(s.model) || toModelId(o.config.model) || DEFAULT_MODELS.openai;
+    list.push({ provider: 'openai', model, run: (p) => openAiSearch(o.secret, model, p) });
+  }
+  const aKey = a?.secret ?? process.env.ANTHROPIC_API_KEY;
+  if (aKey) {
+    const model = toModelId(a?.config.model) || process.env.ANTHROPIC_MODEL || DEFAULT_MODELS.anthropic;
+    list.push({ provider: 'anthropic', model, run: (p) => anthropicSearch(aKey, model, p) });
+  }
+  return list;
+}
+
 function parseSignals(text: string): FoundSignal[] {
   const start = text.indexOf('{'); const end = text.lastIndexOf('}');
   if (start < 0 || end <= start) return [];
@@ -171,9 +212,9 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
   const s = await getSourcingSettings(tenantId);
   if (!s.enabled && !opts.force) return { companies: 0, signals_created: 0, tokens: 0, stopped: 'disabled' };
   if (!s.signal_types.length) return { companies: 0, signals_created: 0, tokens: 0, stopped: 'no_signal_types' };
-  const intg = await getIntegrationWithSecret(tenantId, { provider: 'openai' });
-  if (!intg) return { companies: 0, signals_created: 0, tokens: 0, stopped: 'no_openai' };
-  const model = toModelId(s.model) || toModelId(intg.config.model) || DEFAULT_MODELS.openai;
+  const engines = await searchers(tenantId, s);
+  if (!engines.length) return { companies: 0, signals_created: 0, tokens: 0, stopped: 'no_openai' };
+  let engine = 0;
   const used = await usageLast24h(tenantId);
   const leftCompanies = s.companies_per_day - used.companies;
   let leftTokens = s.max_tokens_per_day - used.tokens;
@@ -191,9 +232,21 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
   for (const c of companies) {
     if (Date.now() > opts.deadline) { res.stopped = 'time'; break; }
     if (leftTokens <= 0) { res.stopped = 'daily_token_limit'; break; }
+    const model = engines[engine].model;
     const run = { tenant_id: tenantId, company_id: c.id, company_name: c.name, trigger: opts.trigger, model, tokens_in: 0, tokens_out: 0, signals_found: 0, signals_created: 0, error: null as string | null };
     try {
-      const out = await openAiSearch(intg.secret, model, buildPrompt(c, s, tenantContext, listening.content));
+      const prompt = buildPrompt(c, s, tenantContext, listening.content);
+      let out;
+      for (;;) {
+        try { out = await engines[engine].run(prompt); break; } catch (e) {
+          // Slut på krediter/tokens: byt till nästa leverantör och fortsätt omgången med den.
+          if (!isOutOfCredits(e) || engine >= engines.length - 1) throw e;
+          const from = engines[engine], to = engines[engine + 1];
+          await markIntegration(tenantId, from.provider, { last_error: `${String((e as any)?.message ?? e).slice(0, 200)} – Signal Sourcing used ${to.provider === 'anthropic' ? 'Claude (Anthropic)' : 'ChatGPT (OpenAI)'} instead.` }).catch(() => {});
+          engine++;
+          run.model = engines[engine].model;
+        }
+      }
       run.tokens_in = out.tokensIn; run.tokens_out = out.tokensOut;
       const found = parseSignals(out.text);
       run.signals_found = found.length;
@@ -210,7 +263,7 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
         if (!parsed.success) continue;
         // Kopplas direkt till det bevakade bolaget (och personen om signalen gäller någon) och syns alltid i desken.
         const r = await ingestEvent(db, tenantId, {
-          ...parsed.data, source: 'ai_research', raw: { via: 'signal-sourcing', model }, company_id: c.id,
+          ...parsed.data, source: 'ai_research', raw: { via: 'signal-sourcing', model: run.model }, company_id: c.id,
           about: f.contact_name ? 'contact' : 'company', details: { sourced_via: 'Signal Sourcing' },
         }, intake);
         if (r.status === 'created') run.signals_created++;
@@ -225,8 +278,8 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
     const spent = run.tokens_in + run.tokens_out;
     leftTokens -= spent;
     res.tokens += spent; res.companies++; res.signals_created += run.signals_created;
-    // Stoppa hela omgången om OpenAI-nyckeln, kontot eller modellen inte fungerar.
-    if (run.error && /OpenAI (401|403|429)|Invalid model|model_not_found|does not exist/i.test(run.error)) { res.error = run.error; break; }
+    // Stoppa hela omgången om nyckeln, kontot eller modellen inte fungerar (och ingen reserv finns kvar).
+    if (run.error && /(OpenAI|Anthropic) (401|402|403|429|529)|Invalid model|model_not_found|does not exist|credit balance|insufficient_quota/i.test(run.error)) { res.error = run.error; break; }
   }
   return res;
 }

@@ -29,6 +29,8 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
     createAdminClient().from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', t).eq('in_sourcing', true),
   ]);
   const openai = integrations.find((i) => i.provider === 'openai');
+  const claude = integrations.find((i) => i.provider === 'anthropic');
+  const canSearch = Boolean(openai || claude || process.env.ANTHROPIC_API_KEY);
   const model = toModelId(s.model) || toModelId(openai?.config?.model) || DEFAULT_MODELS.openai;
   const ro = !ctx.canManage;
   const base = `/t/${slug}`;
@@ -43,12 +45,12 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
           {sp.model && <div className={`notice${/not a model/.test(sp.model) ? ' err' : ''}`}>{sp.model}</div>}
           {sp.ran && <div className="notice">{sp.ran}</div>}
           {sp.err && <div className="notice err">{sp.err}</div>}
-          {!openai && <div className="notice err">Signal Sourcing uses ChatGPT (OpenAI) with web search. <Link href={`${base}/settings`}>Connect OpenAI under Settings</Link> first.</div>}
+          {!canSearch && <div className="notice err">Signal Sourcing uses ChatGPT (OpenAI) with web search, and Claude (Anthropic) as backup if OpenAI runs out of credits. <Link href={`${base}/settings`}>Connect one of them under Settings</Link> first.</div>}
 
           <div className="card">
             <h2>Signal Sourcing</h2>
             <p className="muted" style={{ margin: 0 }}>
-              An automatic flow that searches the web for new signals on the companies you choose, using OpenAI with web search. It runs every hour and spreads
+              An automatic flow that searches the web for new signals on the companies you choose, using OpenAI with web search (Claude takes over if OpenAI runs out of credits or tokens). It runs every hour and spreads
               the daily volume over the day. Every hit is saved as a signal on the company (and on the person, if it names one), and the company goes straight to Opportunity Desk – whatever your signal sensitivity.
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
@@ -59,7 +61,7 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
             </div>
             {!ro && (
               <form action={runSourcingNow.bind(null, slug)} className="acts">
-                <button className="btn" disabled={!openai}>Run now (up to 5 companies)</button>
+                <button className="btn" disabled={!canSearch}>Run now (up to 5 companies)</button>
                 <span className="muted" style={{ fontSize: 12 }}>Counts towards today’s limits. Uses the saved settings, even when the flow is off.</span>
               </form>
             )}
