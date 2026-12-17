@@ -1,0 +1,8 @@
+{
+  "crons": [
+    { "path": "/api/cron/crm-sync", "schedule": "7 * * * *" },
+    { "path": "/api/cron/send-scheduled", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/slack", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/signal-sourcing", "schedule": "23 * * * *" }
+  ]
+}

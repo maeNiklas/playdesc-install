@@ -1,0 +1,171 @@
+import Link from 'next/link';
+import { getTenantContext } from '@/lib/auth';
+import { listIntegrations, PROVIDERS } from '@/lib/integrations';
+import { listMailboxes } from '@/lib/mailbox';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { Sidebar } from '../../../components/Sidebar';
+
+export const dynamic = 'force-dynamic';
+
+/** "anna.svensson@…" → "Anna" */
+function firstName(email: string) {
+  const part = email.split('@')[0].split(/[._-]/)[0] ?? '';
+  return part ? part.charAt(0).toUpperCase() + part.slice(1) : '';
+}
+
+export default async function HomePage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const ctx = await getTenantContext(slug);
+  const base = `/t/${slug}`;
+  const t = ctx.tenant.id;
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const count = (q: any) => q.then((r: { count: number | null }) => r.count ?? 0);
+  // Åtkomsten är redan kontrollerad – räkningarna går med servernyckeln (ingen behörighetsregel per rad).
+  const db = createAdminClient();
+  const [integrations, mailboxes, newSignals, signals7d, companies, contacts, scheduled] = await Promise.all([
+    listIntegrations(t), listMailboxes(ctx.email),
+    count(db.from('events').select('id', { count: 'exact', head: true }).eq('tenant_id', t).eq('status', 'new')),
+    count(db.from('events').select('id', { count: 'exact', head: true }).eq('tenant_id', t).gte('occurred_at', since)),
+    count(db.from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', t)),
+    count(db.from('contacts').select('id', { count: 'exact', head: true }).eq('tenant_id', t)),
+    count(db.from('scheduled_emails').select('id', { count: 'exact', head: true }).eq('tenant_id', t).eq('status', 'scheduled')),
+  ]);
+  const has = (p: string) => integrations.some((i) => i.provider === p);
+  // Alla anslutna AI-tjänster visas; den som används (senast uppdaterad) står först.
+  const aiLabels = integrations.filter((i) => i.kind === 'ai')
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .map((i) => (i.provider === 'openai' ? 'ChatGPT' : 'Claude'));
+  const ai = aiLabels.length ? { label: aiLabels.join(' · ') } : process.env.ANTHROPIC_API_KEY ? { label: 'Claude' } : null;
+  const crm = integrations.find((i) => i.kind === 'crm');
+  const settings = ctx.canManage ? `${base}/settings` : null;
+  const connections = [
+    { label: 'AI', ok: Boolean(ai), detail: ai ? ai.label : 'Not connected', href: settings },
+    { label: 'LinkedIn', ok: has('linkupapi'), detail: has('linkupapi') ? (integrations.find((i) => i.provider === 'linkupapi')?.config?.profile?.name ?? 'LinkupAPI') : 'Not connected', href: settings },
+    { label: 'CRM', ok: Boolean(crm), detail: crm ? PROVIDERS[crm.provider].label : 'Not connected', href: settings },
+    { label: 'Clay', ok: has('clay'), detail: has('clay') ? 'Connected' : 'Not connected', href: settings },
+    { label: 'My mailbox', ok: mailboxes.length > 0, detail: mailboxes[0]?.mailbox_address ?? 'Not connected', href: `${base}/mailbox` },
+    { label: 'Slack', ok: has('slack'), detail: has('slack') ? 'Connected' : 'Not connected', href: settings },
+  ];
+  const ready = connections.filter((c) => c.ok).length;
+
+  const cards = [
+    { href: `${base}?view=hot`, icon: '🔥', color: '#f97316', title: 'Which companies are hot?', text: 'Companies with the most and strongest signals right now.' },
+    { href: `${base}/incoming`, icon: '📥', color: '#2563eb', title: 'What signals came in?', text: newSignals ? `${newSignals} new signal${newSignals === 1 ? '' : 's'} waiting to be reviewed.` : 'Every signal that has arrived, and from where.' },
+    { href: `${base}/source`, icon: '🔎', color: '#0f766e', title: 'Who should I reach out to next?', text: 'Find new people at companies that match your customers.' },
+    { href: `${base}/contacts`, icon: '👥', color: '#7c3aed', title: 'Who is in our database?', text: 'Contacts and companies, with email, phone and LinkedIn.' },
+  ];
+  const stats = [
+    { label: 'New signals', value: newSignals, href: `${base}/incoming` },
+    { label: 'Signals last 7 days', value: signals7d, href: `${base}/signal-log` },
+    { label: 'Companies', value: companies, href: `${base}/companies` },
+    { label: 'Contacts', value: contacts, href: `${base}/contacts` },
+    { label: 'Scheduled emails', value: scheduled, href: base },
+  ];
+  const name = firstName(ctx.email);
+
+  return (
+    <div className="app">
+      <Sidebar email={ctx.email} isPlatformAdmin={ctx.isPlatformAdmin} memberships={ctx.memberships} tenant={ctx.tenant} canManage={ctx.canManage} active="home" />
+      <div className="main">
+        <div className="topbar"><div className="crumb"><span className="av" style={{ background: '#111827' }}>H</span>Home</div></div>
+        <div className="page"><div className="page-inner home">
+          <h1 className="home-hi">Hi{name ? ` ${name}` : ''} <span aria-hidden="true">👋</span> <span className="muted">What do you want to do?</span></h1>
+
+          <Link href={base} className="home-hero">
+            <span className="home-hero-ico" aria-hidden="true">★</span>
+            <span className="home-hero-text">
+              <strong>Who should I work on today?</strong>
+              <span>The companies and people most worth contacting right now – why, and a suggested message to each.</span>
+            </span>
+            <span className="home-hero-btn">Start →</span>
+          </Link>
+
+          <div className="home-cards">
+            {cards.map((c) => (
+              <Link key={c.href} href={c.href} className="home-card">
+                <span className="home-card-ico" style={{ background: c.color }} aria-hidden="true">{c.icon}</span>
+                <span><strong>{c.title}</strong><span className="muted">{c.text}</span></span>
+              </Link>
+            ))}
+          </div>
+
+          <div className="home-sec">
+            <h2>Your workspace</h2>
+            <span className="muted" style={{ fontSize: 12 }}>{ctx.tenant.name}</span>
+          </div>
+          <div className="home-panel">
+            <div className="home-status">
+              <div className="home-ring" style={{ ['--p' as any]: `${(ready / connections.length) * 100}%` }}>
+                <span><b>{ready}/{connections.length}</b><small>connected</small></span>
+              </div>
+              <div>
+                <div style={{ fontWeight: 600 }}>{ctx.email}</div>
+                <div className="home-stats">
+                  {stats.map((s) => (
+                    <Link key={s.label} href={s.href} className="home-stat"><b>{s.value.toLocaleString('en-GB')}</b><span className="muted">{s.label}</span></Link>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="home-conn">
+              <div className="home-conn-head"><span>Connections</span>{settings && <Link href={settings}>Settings</Link>}</div>
+              {connections.map((c) => (
+                <div key={c.label} className="home-conn-row">
+                  <span className="home-dot" style={{ background: c.ok ? 'var(--ok)' : 'var(--off)' }} aria-hidden="true" />
+                  <span style={{ fontWeight: 500 }}>{c.label}</span>
+                  {c.href && !c.ok
+                    ? <Link href={c.href} className="home-conn-detail">Connect</Link>
+                    : <span className="home-conn-detail muted" title={c.detail}>{c.detail}</span>}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <p className="muted" style={{ fontSize: 13, marginTop: 18 }}>
+            Built from your <Link href={`${base}/context`}>Context</Link>, <Link href={`${base}/incoming`}>incoming signals</Link> and
+            your <Link href={`${base}/companies`}>companies</Link>. Connect LinkedIn, CRM and the AI under {settings ? <Link href={settings}>Settings</Link> : 'Settings'}.
+          </p>
+        </div></div>
+      </div>
+      <style>{`
+.page-inner.home { max-width: 880px; display: block; }
+.home-hi { font-size: 22px; font-weight: 600; margin: 4px 0 16px; }
+.home-hi .muted { font-size: 15px; font-weight: 400; margin-left: 4px; }
+.home-hero { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 12px; color: #fff; text-decoration: none;
+  background: linear-gradient(100deg, #0b1220 0%, #0c2a4d 45%, #0369a1 100%); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.home-hero:hover { filter: brightness(1.08); }
+.home-hero-ico { width: 40px; height: 40px; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: 20px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.18); }
+.home-hero-text { display: grid; gap: 3px; flex: 1; min-width: 0; }
+.home-hero-text strong { font-size: 17px; }
+.home-hero-text span { font-size: 13px; color: rgba(255,255,255,.78); }
+.home-hero-btn { flex: none; background: #fff; color: #0b1220; font-weight: 600; padding: 8px 16px; border-radius: 999px; font-size: 14px; }
+.home-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.home-card { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); text-decoration: none; }
+.home-card:hover { background: var(--hover); }
+.home-card strong { display: block; font-size: 14px; margin-bottom: 3px; }
+.home-card .muted { font-size: 12.5px; line-height: 1.4; }
+.home-card-ico { width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; font-size: 15px; }
+.home-sec { display: flex; align-items: baseline; justify-content: space-between; margin: 26px 0 8px; }
+.home-sec h2 { font-size: 16px; margin: 0; }
+.home-panel { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.home-status { display: flex; gap: 16px; align-items: center; min-width: 0; }
+.home-ring { --p: 0%; width: 76px; height: 76px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(var(--ok) var(--p), var(--line) 0); }
+.home-ring > span { width: 62px; height: 62px; border-radius: 50%; background: var(--bg); display: grid; place-content: center; text-align: center; }
+.home-ring b { font-size: 18px; line-height: 1; } .home-ring small { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.home-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+.home-stat { display: grid; color: var(--ink); text-decoration: none; }
+.home-stat b { font-size: 17px; } .home-stat .muted { font-size: 12px; }
+.home-stat:hover .muted { color: var(--accent); }
+.home-conn { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); display: grid; gap: 7px; align-content: start; font-size: 13px; }
+.home-conn-head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.home-conn-head a { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.home-conn-row { display: grid; grid-template-columns: 8px auto 1fr; align-items: center; gap: 8px; }
+.home-conn-detail { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.home-dot { width: 8px; height: 8px; border-radius: 50%; }
+@media (max-width: 1000px) { .home-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .home-panel { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .home-cards { grid-template-columns: 1fr; } .home-hero { flex-wrap: wrap; } }
+`}</style>
+    </div>
+  );
+}
