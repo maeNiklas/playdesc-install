@@ -3,6 +3,7 @@ import { SideToggle } from './SideToggle';
 import type { Membership, TenantRef } from '@/lib/auth';
 import { signOut } from '../session-actions';
 import { BrandLogo } from './BrandLogo';
+import { ChannelTabs } from './ChannelTabs';
 
 type Props = {
   email: string;
@@ -34,6 +35,7 @@ export function Sidebar({ email, isPlatformAdmin, memberships, tenant, canManage
           </div>
         </details>
       )}
+      {tenant && <ChannelTabs slug={tenant.slug} active="signals" />}
       {tenant && (
         <>
           <nav className="navgroup" aria-label="Signals">
