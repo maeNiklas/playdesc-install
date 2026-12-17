@@ -8,7 +8,7 @@ import { companyNameFromDomain } from './matching';
 import { GenericEventSchema, normalizeDomain } from './normalize.ts';
 import { EVENT_TYPES, TYPE_LABELS, type EventType } from './scoring.ts';
 import { logSignals } from './signal-log';
-import { recordAiUsage } from './ai-usage';
+import { isCreditsExhausted, recordAiUsage, setCreditsExhausted } from './ai-usage';
 import { createAdminClient } from './supabase/admin';
 
 export type SourcingTarget = 'fit' | 'audience' | 'all';
@@ -241,6 +241,7 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
       let out;
       for (;;) {
         try { out = await engines[engine].run(prompt); break; } catch (e) {
+          if (isCreditsExhausted(e)) await setCreditsExhausted(tenantId, engines[engine].provider, true, String((e as any)?.message ?? e));
           // Slut på krediter/tokens: byt till nästa leverantör och fortsätt omgången med den.
           if (!isOutOfCredits(e) || engine >= engines.length - 1) throw e;
           const from = engines[engine], to = engines[engine + 1];

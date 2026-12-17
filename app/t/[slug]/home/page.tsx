@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { getTenantContext } from '@/lib/auth';
 import { getIntegrationWithSecret, listIntegrations, PROVIDERS } from '@/lib/integrations';
-import { creditStatus, type CreditStatus } from '@/lib/ai-usage';
+import { creditStatus, openAiBalance, type CreditStatus } from '@/lib/ai-usage';
+import { clayCredits } from '@/lib/clay';
 import { linkupClient } from '@/lib/linkup';
 import { listMailboxes } from '@/lib/mailbox';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -53,7 +54,9 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
   // Krediter: uppskattat AI-saldo (angivet i Settings minus appens förbrukning) och LinkupAPI:s saldo direkt från API:t.
   const aiRows = integrations.filter((i) => i.provider === 'openai' || i.provider === 'anthropic');
   const linkupRow = integrations.find((i) => i.provider === 'linkupapi');
-  const [aiCredits, linkupCredits] = await Promise.all([
+  const clayRow = integrations.find((i) => i.provider === 'clay' && i.config?.mode === 'api');
+  const timeout = <T,>(p: Promise<T>, ms = 4000) => Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+  const [aiCredits, linkupCredits, clayBal, openAiBal] = await Promise.all([
     Promise.all(aiRows.map((i) => creditStatus(t, i.provider as 'openai' | 'anthropic', i.config))),
     linkupRow ? (async () => {
       try {
@@ -62,11 +65,32 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
         return await Promise.race([linkupClient(intg.secret).credits(), new Promise<null>((r) => setTimeout(() => r(null), 4000))]);
       } catch { return null; }
     })() : Promise.resolve(null),
+    clayRow ? (async () => {
+      try {
+        const intg = await getIntegrationWithSecret(t, { provider: 'clay' });
+        if (!intg) return null;
+        return (await timeout(clayCredits(intg.secret), 8000)) ?? { error: 'Clay did not answer in time.' };
+      } catch (e: any) { return { error: String(e?.message ?? e).slice(0, 180) }; }
+    })() : Promise.resolve(null),
+    aiRows.some((i) => i.provider === 'openai') ? (async () => {
+      const intg = await getIntegrationWithSecret(t, { provider: 'openai' });
+      return intg ? openAiBalance(intg.secret) : null;
+    })() : Promise.resolve(null),
   ]);
   const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString('en-GB')}`;
   type Credit = { label: string; value: string; sub: string; pct: number | null; tone: 'ok' | 'warn' | 'err' | 'off' };
   const credits: Credit[] = aiCredits.map((c: CreditStatus): Credit => {
     const label = c.provider === 'openai' ? 'ChatGPT (OpenAI)' : 'Claude (Anthropic)';
+    // 1) Leverantören har själv svarat att krediterna är slut.
+    if (c.exhaustedAt) return {
+      label, value: 'Out of credits', pct: 0, tone: 'err',
+      sub: `${c.provider === 'openai' ? 'OpenAI' : 'Anthropic'} said so ${new Date(c.exhaustedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Stockholm' })} – top up, then it clears by itself`,
+    };
+    // 2) Saldot gick att läsa direkt från OpenAI.
+    if (c.provider === 'openai' && openAiBal) {
+      const pct = openAiBal.granted ? openAiBal.available / openAiBal.granted : null;
+      return { label, value: `${usd(openAiBal.available)} left`, pct, tone: openAiBal.available < 1 ? 'err' : pct != null && pct < 0.25 ? 'warn' : 'ok', sub: 'From OpenAI' };
+    }
     if (c.remaining == null) return { label, value: 'Balance not set', sub: `${usd(c.last30d)} used last 30 days`, pct: null, tone: 'off' };
     const pct = c.balance ? c.remaining / c.balance : 0;
     const tone = c.remaining <= 0.5 || pct < 0.1 ? 'err' : pct < 0.25 ? 'warn' : 'ok';
@@ -75,6 +99,17 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
       sub: `of ${usd(c.balance!)} entered ${new Date(c.balanceSetAt!).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${c.daysLeft != null ? ` · lasts ≈ ${c.daysLeft} day${c.daysLeft === 1 ? '' : 's'} at current pace` : ''}`,
     };
   });
+  if (clayRow) {
+    credits.push(clayBal && 'balance' in clayBal
+      ? {
+        label: 'Clay', value: `${Math.round(clayBal.balance).toLocaleString('en-GB')} credits left`, pct: null,
+        tone: clayBal.balance <= 0 ? 'err' : clayBal.balance < 100 ? 'warn' : 'ok',
+        sub: [clayBal.actions != null ? `${Math.round(clayBal.actions).toLocaleString('en-GB')} actions left` : null,
+          clayBal.userLimit != null && clayBal.userLeft != null ? `your limit: ${Math.round(clayBal.userLeft).toLocaleString('en-GB')} of ${Math.round(clayBal.userLimit).toLocaleString('en-GB')} this month` : null,
+          'From Clay'].filter(Boolean).join(' · '),
+      }
+      : { label: 'Clay', value: 'Could not read', sub: clayBal && 'error' in clayBal ? clayBal.error : 'No answer from Clay', pct: null, tone: 'off' });
+  }
   if (linkupRow) {
     credits.push(linkupCredits
       ? linkupCredits.unlimited
@@ -171,7 +206,7 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
                 </div>
               ))}
             </div>
-            {aiCredits.length > 0 && <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>AI amounts are estimates from playdesc’s own usage at list prices. Your bill at OpenAI or Anthropic is what counts.</p>}
+            {aiCredits.length > 0 && <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>Clay and LinkupAPI come straight from each service. Anthropic (and usually OpenAI) don’t share the balance with apps, so playdesc shows “Out of credits” as soon as they say so, and otherwise an estimate from the balance you enter in Settings minus playdesc’s own usage.</p>}
           </>}
 
           <p className="muted" style={{ fontSize: 13, marginTop: 18 }}>

@@ -39,6 +39,40 @@ export async function recordAiUsage(tenantId: string, u: AiUsage, feature?: stri
   } catch { /* ignoreras */ }
 }
 
+/** Leverantören svarade att kontots krediter/kvot är slut (inte bara tillfällig rate limit). */
+export function isCreditsExhausted(e: unknown) {
+  const m = String((e as any)?.message ?? e ?? '');
+  return /insufficient_quota|credit_balance_exhausted|exceeded your current quota|credit balance is too low|credit balance|billing_hard_limit|\b(OpenAI|Anthropic) 402\b/i.test(m);
+}
+
+/** Sparar (eller rensar) att leverantören sagt att krediterna är slut. Visas på startsidan. */
+export async function setCreditsExhausted(tenantId: string, provider: AiProvider, on: boolean, detail?: string) {
+  try {
+    const db = createAdminClient();
+    const { data } = await db.from('tenant_integrations').select('config').eq('tenant_id', tenantId).eq('provider', provider).maybeSingle();
+    if (!data) return;
+    const config: Record<string, unknown> = { ...((data.config as any) ?? {}) };
+    if (on) { config.creditsExhaustedAt = new Date().toISOString(); config.creditsExhaustedDetail = (detail ?? '').slice(0, 200); }
+    else if (config.creditsExhaustedAt) { config.creditsExhaustedAt = null; config.creditsExhaustedDetail = null; }
+    else return;
+    await db.from('tenant_integrations').update({ config }).eq('tenant_id', tenantId).eq('provider', provider);
+  } catch { /* ignoreras */ }
+}
+
+/** OpenAI: försöker läsa saldot från OpenAI. Endpointen är odokumenterad och fungerar inte för alla nycklar – null betyder okänt. */
+export async function openAiBalance(key: string): Promise<{ available: number; granted: number } | null> {
+  try {
+    const r = await fetch('https://api.openai.com/v1/dashboard/billing/credit_grants', {
+      headers: { Authorization: `Bearer ${key}` }, cache: 'no-store', signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const available = Number(d?.total_available);
+    if (!Number.isFinite(available)) return null;
+    return { available, granted: Number(d?.total_granted) || available };
+  } catch { return null; }
+}
+
 export type CreditStatus = {
   provider: AiProvider;
   /** Saldot användaren angav, och när. null om inget är angivet. */
@@ -50,6 +84,8 @@ export type CreditStatus = {
   last30d: number;
   /** Ungefär hur många dagar saldot räcker i nuvarande takt (senaste 7 dagarna). */
   daysLeft: number | null;
+  /** När leverantören senast svarade att krediterna var slut (rensas vid nästa lyckade anrop). */
+  exhaustedAt: string | null;
 };
 
 async function sumCost(tenantId: string, provider: AiProvider, since: string) {
@@ -72,5 +108,6 @@ export async function creditStatus(tenantId: string, provider: AiProvider, confi
   return {
     provider, balance, balanceSetAt: setAt, spentSince, remaining, last30d,
     daysLeft: remaining != null && perDay > 0.001 ? Math.floor(remaining / perDay) : null,
+    exhaustedAt: config?.creditsExhaustedAt ?? null,
   };
 }

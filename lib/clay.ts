@@ -48,6 +48,24 @@ async function clayApi<T = any>(apiKey: string, path: string, init?: { method?: 
   return { status: res.status, data };
 }
 
+export type ClayCredits = { balance: number; actions: number | null; message: string | null; userLimit: number | null; userLeft: number | null };
+
+/** Kreditsaldot för arbetsytan som nyckeln hör till (GET /credits/balance). Kostar inga krediter. */
+export async function clayCredits(apiKey: string): Promise<ClayCredits> {
+  // Dokumentationen anger både rubriken clay-api-key och Bearer – prova båda.
+  let data: any;
+  try { data = (await clayApi(apiKey, '/credits/balance')).data; } catch (e) {
+    const r = await fetch(`${CLAY_API}/credits/balance`, { headers: { Authorization: `Bearer ${apiKey}` }, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw e;
+    data = await r.json();
+  }
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    balance: n(data?.balance) ?? 0, actions: n(data?.action_execution_balance), message: typeof data?.display_message === 'string' ? data.display_message : null,
+    userLimit: n(data?.user?.limit), userLeft: n(data?.user?.balance),
+  };
+}
+
 export type ClayRoutine = { id: string; name: string; inputs: string[] };
 export type LookupKind = 'email' | 'linkedin' | 'phone';
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');

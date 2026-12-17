@@ -1,6 +1,6 @@
 import 'server-only';
 import { getIntegrationWithSecret, markIntegration } from './integrations';
-import { recordAiUsage, type AiUsage } from './ai-usage';
+import { isCreditsExhausted, recordAiUsage, setCreditsExhausted, type AiUsage } from './ai-usage';
 
 export const DEFAULT_MODELS = { openai: 'gpt-4.1-mini', anthropic: 'claude-sonnet-5-5' } as const;
 
@@ -145,7 +145,7 @@ export function isOutOfCredits(e: unknown) {
     || /insufficient_quota|exceeded your current quota|credit balance|billing|rate_limit|overloaded/i.test(m);
 }
 
-type Candidate = { provider: 'openai' | 'anthropic'; key: string; model?: string; stored: boolean };
+type Candidate = { provider: 'openai' | 'anthropic'; key: string; model?: string; stored: boolean; exhausted?: boolean };
 
 /** AI-leverantörer i turordning: den senast sparade kopplingen först, sedan den andra, sist serverns Anthropic-nyckel. */
 export async function aiCandidates(tenantId: string, prefer?: 'openai' | 'anthropic'): Promise<Candidate[]> {
@@ -155,8 +155,8 @@ export async function aiCandidates(tenantId: string, prefer?: 'openai' | 'anthro
   ]);
   const latest = await getIntegrationWithSecret(tenantId, { kind: 'ai' });
   const list: Candidate[] = [];
-  if (o) list.push({ provider: 'openai', key: o.secret, model: o.config.model, stored: true });
-  if (a) list.push({ provider: 'anthropic', key: a.secret, model: a.config.model, stored: true });
+  if (o) list.push({ provider: 'openai', key: o.secret, model: o.config.model, stored: true, exhausted: Boolean(o.config.creditsExhaustedAt) });
+  if (a) list.push({ provider: 'anthropic', key: a.secret, model: a.config.model, stored: true, exhausted: Boolean(a.config.creditsExhaustedAt) });
   else if (process.env.ANTHROPIC_API_KEY) list.push({ provider: 'anthropic', key: process.env.ANTHROPIC_API_KEY, model: process.env.ANTHROPIC_MODEL, stored: false });
   const first = prefer ?? latest?.provider;
   return list.sort((x, y) => Number(y.provider === first) - Number(x.provider === first));
@@ -179,7 +179,6 @@ export async function getAi(tenantId: string): Promise<AiClient | null> {
   if (!list.length) return null;
   const onUsage = (u: AiUsage) => { void recordAiUsage(tenantId, u); };
   const clients = list.map((c) => ({ c, ai: aiClientFor(c.provider, c.key, c.model, onUsage) }));
-  if (clients.length === 1) return clients[0].ai;
   let active = 0;
   async function withFallback<T>(fn: (ai: AiClient) => Promise<T>): Promise<T> {
     let lastErr: unknown;
@@ -187,9 +186,12 @@ export async function getAi(tenantId: string): Promise<AiClient | null> {
       try {
         const out = await fn(clients[i].ai);
         if (i !== active) active = i;
+        // Fungerar igen efter påfyllning: rensa flaggan "slut på krediter".
+        if (clients[i].c.exhausted && clients[i].c.stored) { clients[i].c.exhausted = false; void setCreditsExhausted(tenantId, clients[i].c.provider, false); }
         return out;
       } catch (e) {
         lastErr = e;
+        if (clients[i].c.stored && isCreditsExhausted(e)) { clients[i].c.exhausted = true; void setCreditsExhausted(tenantId, clients[i].c.provider, true, String((e as any)?.message ?? e)); }
         if (!isOutOfCredits(e) || i === clients.length - 1) throw e;
         await noteFallback(tenantId, clients[i].c, clients[i + 1].c, e);
       }
