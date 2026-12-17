@@ -7,6 +7,7 @@ import { TYPE_LABELS } from '@/lib/desk';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { Sidebar } from '../../../components/Sidebar';
 import { runSourcingNow, saveSourcing } from './actions';
+import { sourcingStatus, stopLabel, type SourcingStatus } from '@/lib/sourcing-status';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -24,9 +25,10 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
     createAdminClient().from('signal_sourcing_runs').select('id, company_id, company_name, started_at, trigger, model, tokens_in, tokens_out, signals_found, signals_created, error')
       .eq('tenant_id', t).order('started_at', { ascending: false }).limit(25),
   ]);
-  const [targets, { count: audience }] = await Promise.all([
+  const [targets, { count: audience }, status] = await Promise.all([
     countTargets(t, s),
     createAdminClient().from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', t).eq('in_sourcing', true),
+    sourcingStatus(t),
   ]);
   const openai = integrations.find((i) => i.provider === 'openai');
   const claude = integrations.find((i) => i.provider === 'anthropic');
@@ -50,11 +52,11 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
           <div className="card">
             <h2>Signal Sourcing</h2>
             <p className="muted" style={{ margin: 0 }}>
-              An automatic flow that searches the web for new signals on the companies you choose, using OpenAI with web search (Claude takes over if OpenAI runs out of credits or tokens). It runs every hour and spreads
+              An automatic flow that searches the web for new signals on the companies you choose, using OpenAI with web search (Claude takes over if OpenAI runs out of credits or tokens). It runs on a schedule (see when below) and spreads
               the daily volume over the day. Every hit is saved as a signal on the company (and on the person, if it names one), and the company goes straight to Opportunity Desk – whatever your signal sensitivity.
             </p>
+            <StatusPanel st={status} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
-              <Stat label="Status" value={s.enabled ? 'On' : 'Off'} sub={s.enabled ? 'Runs every hour' : 'Turn on below'} />
               <Stat label="Companies, last 24 h" value={`${fmt(usage.companies)} / ${fmt(s.companies_per_day)}`} bar={pct(usage.companies, s.companies_per_day)} />
               <Stat label="OpenAI tokens, last 24 h" value={`${fmt(usage.tokens)} / ${fmt(s.max_tokens_per_day)}`} bar={pct(usage.tokens, s.max_tokens_per_day)} />
               <Stat label="New signals, last 24 h" value={fmt(usage.signals)} sub={`${fmt(targets.due)} of ${fmt(targets.total)} companies due for a check`} />
@@ -156,6 +158,75 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
           )}
         </div></div>
       </div>
+    </div>
+  );
+}
+
+const TONE: Record<SourcingStatus['tone'], { color: string; icon: string }> = {
+  ok: { color: '#16a34a', icon: '●' }, wait: { color: '#2563eb', icon: '◷' }, warn: { color: '#d97706', icon: '!' }, err: { color: '#dc2626', icon: '■' }, off: { color: '#94a3b8', icon: '○' },
+};
+
+/** "today 14:23", "tomorrow 04:40", "Fri 19 Dec 09:23" i svensk tid, plus "(in 23 min)". */
+function when(iso: string | null, rel = true) {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  const tz = 'Europe/Stockholm';
+  const day = (x: Date) => x.toLocaleDateString('en-CA', { timeZone: tz });
+  const now = new Date();
+  const time = d.toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit' });
+  const tomorrow = new Date(now.getTime() + 86_400_000);
+  const label = day(d) === day(now) ? `today ${time}` : day(d) === day(tomorrow) ? `tomorrow ${time}` : `${d.toLocaleDateString('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
+  if (!rel) return label;
+  const min = Math.round((d.getTime() - now.getTime()) / 60_000);
+  const r = Math.abs(min) < 60 ? `${Math.abs(min)} min` : Math.abs(min) < 48 * 60 ? `${Math.round(Math.abs(min) / 60)} h` : `${Math.round(Math.abs(min) / 1440)} days`;
+  return `${label} (${min >= 0 ? `in ${r}` : `${r} ago`})`;
+}
+
+function StatusPanel({ st }: { st: SourcingStatus }) {
+  const t = TONE[st.tone];
+  const rows: [string, string][] = [];
+  if (st.resumesAt && st.tone !== 'ok') rows.push(['Searching resumes', when(st.resumesAt)]);
+  rows.push(['Next scheduled run', st.nextRunAt ? when(st.nextRunAt) : 'Not known yet']);
+  rows.push(['Last scheduled run', st.lastRunAt ? when(st.lastRunAt) : 'Never']);
+  if (st.intervalMin) rows.push(['Schedule', st.intervalMin >= 1380 ? 'Once a day' : st.intervalMin >= 55 && st.intervalMin <= 65 ? 'Every hour' : `About every ${st.intervalMin} min`]);
+  rows.push(['Per run', `Up to ${st.perRun} ${st.perRun === 1 ? 'company' : 'companies'}`]);
+  if (st.tone === 'ok' && st.doneAt) rows.push(['All due companies done', `≈ ${when(st.doneAt, false)}`]);
+  return (
+    <div className="ss-status" style={{ ['--tone' as any]: t.color }}>
+      <div className="ss-status-head">
+        <span className="ss-dot" aria-hidden="true">{t.icon}</span>
+        <div>
+          <b>{st.headline}</b>
+          <p>{st.why}</p>
+          {st.fix && <p className="ss-fix">→ {st.fix}</p>}
+        </div>
+      </div>
+      <dl className="ss-rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {st.recent.length > 0 && (
+        <details className="ss-recent">
+          <summary>Last {st.recent.length} scheduled runs for this workspace</summary>
+          <table className="plain">
+            <thead><tr><th>When</th><th>Companies</th><th>New signals</th><th>Result</th></tr></thead>
+            <tbody>{st.recent.map((r) => (
+              <tr key={r.at}><td className="muted">{when(r.at, false)}</td><td>{r.companies}</td><td>{r.signals}</td>
+                <td className={r.error ? 'err-text' : 'muted'}>{r.error ? r.error.slice(0, 160) : stopLabel(r.stopped) ?? (r.companies ? 'searched' : '–')}</td></tr>
+            ))}</tbody>
+          </table>
+        </details>
+      )}
+      <style>{`
+.ss-status { border: 1px solid var(--line); border-left: 4px solid var(--tone); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; background: var(--bg); }
+.ss-status-head { display: flex; gap: 10px; align-items: flex-start; }
+.ss-status-head b { font-size: 15px; color: var(--tone); }
+.ss-status-head p { margin: 2px 0 0; font-size: 13px; }
+.ss-fix { color: var(--muted); }
+.ss-dot { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 50%; color: #fff; background: var(--tone); font-size: 11px; font-weight: 700; }
+.ss-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 16px; margin: 0; }
+.ss-rows dt { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ss-rows dd { margin: 0; font-size: 13px; font-weight: 500; }
+.ss-recent summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.ss-recent table { margin-top: 6px; font-size: 12.5px; }
+`}</style>
     </div>
   );
 }

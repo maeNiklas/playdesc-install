@@ -288,13 +288,27 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
   return res;
 }
 
-/** Timjobbet: varje kund med påslaget flöde får sin andel av dygnets volym. */
+/** Hur ofta schemaläggaren faktiskt kör jobbet (median av senaste intervallen), i ms. null om det inte går att avgöra. */
+export async function sourcingCronInterval(): Promise<number | null> {
+  const { data } = await createAdminClient().from('cron_runs').select('started_at').eq('job', 'signal-sourcing').order('started_at', { ascending: false }).limit(12);
+  const t = (data ?? []).map((r) => Date.parse(r.started_at)).filter(Number.isFinite);
+  const gaps = t.slice(0, -1).map((x, i) => x - t[i + 1]).filter((g) => g > 60_000).sort((a, b) => a - b);
+  return gaps.length ? gaps[Math.floor(gaps.length / 2)] : null;
+}
+
+/** Antal körningar per dygn, utifrån hur ofta jobbet körs (varje timme på Vercel Pro, en gång per dygn på Hobby). */
+export const runsPerDay = (interval: number | null) => (interval ? Math.min(96, Math.max(1, Math.round(DAY / interval))) : 24);
+
+/** Schemalagda jobbet: varje kund med påslaget flöde får sin andel av dygnets volym per körning. */
 export async function dispatchSourcing(deadline: number) {
-  const { data } = await createAdminClient().from('signal_sourcing').select('tenant_id, companies_per_day').eq('enabled', true);
+  const [{ data }, interval] = await Promise.all([
+    createAdminClient().from('signal_sourcing').select('tenant_id, companies_per_day').eq('enabled', true),
+    sourcingCronInterval(),
+  ]);
   const out: Record<string, SourcingResult> = {};
   for (const row of data ?? []) {
     if (Date.now() > deadline) break;
-    const perHour = Math.max(1, Math.ceil(row.companies_per_day / 24));
+    const perHour = Math.max(1, Math.ceil(row.companies_per_day / runsPerDay(interval)));
     try {
       out[row.tenant_id] = await runSourcing(row.tenant_id, { trigger: 'cron', maxCompanies: perHour, deadline });
     } catch (e: any) {
