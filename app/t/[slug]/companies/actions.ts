@@ -61,3 +61,15 @@ export async function liftQuarantine(slug: string, companyId: string) {
     .eq('tenant_id', ctx.tenant.id).eq('id', companyId);
   revalidatePath(`/t/${slug}`, 'layout');
 }
+
+/** Karantän från klientkomponenter: reason = null tar bort karantänen. */
+export async function setCompanyQuarantine(slug: string, companyId: string, reason: string | null): Promise<{ ok?: true; error?: string }> {
+  const ctx = await getTenantContext(slug);
+  const r = reason?.trim().slice(0, 500) ?? null;
+  if (reason !== null && !r) return { error: 'Write why the company should not be contacted.' };
+  const patch = r ? { quarantined_at: new Date().toISOString(), quarantine_reason: r, quarantined_by: ctx.email } : { quarantined_at: null, quarantine_reason: null, quarantined_by: null };
+  const { error } = await ctx.supabase.from('companies').update(patch).eq('tenant_id', ctx.tenant.id).eq('id', companyId);
+  if (error) return { error: error.message };
+  revalidatePath(`/t/${slug}`, 'layout');
+  return { ok: true };
+}

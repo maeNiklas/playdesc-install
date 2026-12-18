@@ -9,6 +9,7 @@ import { ContactEmailField } from '../../components/ContactEmailField';
 import { ClayPeople } from '../../components/ClayPeople';
 import { ContactLinkedInField } from '../../components/ContactLinkedInField';
 import { BlockedIcon } from '../../components/BlockedIcon';
+import { QuarantineButton } from '../../components/QuarantineButton';
 import { useRouter } from 'next/navigation';
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import {
@@ -648,6 +649,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
                 ? <a className="btn" href={c.crm_url} target="_blank" rel="noreferrer">Open in {crmLabel} ↗</a>
                 : <button className="btn" onClick={toCrm} disabled={crmBusy}>{crmBusy ? 'Creating…' : `Create in ${crmLabel}`}</button>)}
               <button className="btn" onClick={onUnfollow} title="Stop searching this company for signals – it moves to Companies → Not followed">✕ Stop following</button>
+              <QuarantineButton slug={slug} companyId={c.id} name={c.name} quarantined={Boolean(c.quarantined_at)} />
             </div>
           </div>
         </div>
