@@ -17,7 +17,7 @@ import {
   TYPE_COLOR, TYPE_LABELS, type DeskCompany, type DeskEvent, type Group, type Heat,
 } from '@/lib/desk';
 import { EMAIL_LANGUAGES, MAX_DAYS_BETWEEN, MAX_SEQUENCE_STEPS, type EmailDefaults, type EmailInstruction } from '@/lib/email-prefs';
-import { FitRing } from '../../components/FitRing';
+import { FIT_COLOR, FIT_LABEL, FitRing } from '../../components/FitRing';
 import { followUpTime, isWorkingTime, nextSendTime, WORK_HOURS_LABEL } from '@/lib/work-hours';
 import { passesSensitivity, SENSITIVITY, type SensitivityLevel } from '@/lib/sensitivity';
 import { ResearchNote, shareResearch, type ResearchInfo } from '../../components/ResearchNote';
@@ -48,7 +48,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
   useEffect(() => setEvents(initial), [initial]);
   const [owner, setOwner] = useState('');
   const [type, setType] = useState('');
-  const [sort, setSort] = useState<'score' | 'latest' | 'name'>('score');
+  const [sort, setSort] = useState<'score' | 'icp' | 'latest' | 'name'>('score');
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -81,6 +81,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
     }
     const sorters = {
       score: (a: Group, b: Group) => b.score - a.score,
+      icp: (a: Group, b: Group) => (b.c.fit_score ?? -1) - (a.c.fit_score ?? -1) || b.score - a.score,
       latest: (a: Group, b: Group) => +new Date(b.all[0].occurred_at) - +new Date(a.all[0].occurred_at),
       name: (a: Group, b: Group) => a.c.name.localeCompare(b.c.name),
     };
@@ -178,7 +179,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
             </select></label>
           <label className="pill" htmlFor="f-sort"><span className="faint">Sorted by</span>
             <select id="f-sort" value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
-              <option value="score">Score</option><option value="latest">Latest signal</option><option value="name">Company name</option>
+              <option value="score">Score</option><option value="icp">ICP fit</option><option value="latest">Latest signal</option><option value="name">Company name</option>
             </select></label>
         </div>
         {view !== 'handled' && belowRows.length > 0 && (
@@ -194,7 +195,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
         <table className="grid">
           <thead><tr>
             <th style={{ minWidth: 220 }}>Company</th><th>Latest signal</th><th>Signal types</th><th>Pulse 21 d</th>
-            <th className="num">Score</th><th>Heat</th><th>Domain</th><th>Contact</th><th>Owner</th><th className="num">Signals</th><th>Last activity</th><th aria-label="Actions" />
+            <th className="num">Score</th><th>ICP fit</th><th>Heat</th><th>Domain</th><th>Contact</th><th>Owner</th><th className="num">Signals</th><th>Last activity</th><th aria-label="Actions" />
           </tr></thead>
           <tbody>
             {rows.length === 0 && (
@@ -212,15 +213,16 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
               return (
                 <Fragment key={g.c.id}>
                 {firstBelow && (
-                  <tr className="below-head"><td colSpan={12}>Below your sensitivity ({SENSITIVITY[sensitivity].label}) – weaker signals or disqualified companies. Change it under Settings → ICP &amp; fit.</td></tr>
+                  <tr className="below-head"><td colSpan={13}>Below your sensitivity ({SENSITIVITY[sensitivity].label}) – weaker signals or disqualified companies. Change it under Settings → ICP &amp; fit.</td></tr>
                 )}
                 <tr className={`${selected === g.c.id ? 'sel' : ''}${below ? ' below' : ''}`} tabIndex={0}
                   onClick={() => setSelected(g.c.id)} onKeyDown={(e) => e.key === 'Enter' && setSelected(g.c.id)}>
-                  <td><div className="co"><Avatar name={g.c.name} />{g.c.name}{below && <span className="chip below-chip">{below}</span>}</div></td>
+                  <td><div className="co"><Avatar name={g.c.name} />{g.c.quarantined_at && <span title={`In quarantine – do not contact: ${g.c.quarantine_reason ?? ''}`}>⛔</span>}{g.c.name}{below && <span className="chip below-chip">{below}</span>}</div></td>
                   <td title={latest.title}>{latest.title}</td>
                   <td>{types.slice(0, 3).map((t) => <TypeChip key={t} t={t} />)}{types.length > 3 && <span className="muted">+{types.length - 3}</span>}</td>
                   <td className="pulse-cell"><MiniPulse evs={list} now={now} /></td>
                   <td className="num">{g.score.toFixed(1)}</td>
+                  <td><IcpPill c={g.c} /></td>
                   <td><span className="heat"><span className={`dot ${h}`} />{HEAT_LABEL[h]}</span></td>
                   <td>{g.c.domain ? <a href={`https://${g.c.domain}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{g.c.domain}</a> : <span className="muted">–</span>}</td>
                   <td>{contact ? `${contact.full_name}${contact.title ? ' · ' + contact.title : ''}` : <span className="muted">–</span>}</td>
@@ -243,6 +245,17 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
       {selectedGroup && <Drawer key={selectedGroup.c.id} g={selectedGroup} now={now} slug={slug} crmLabel={crmLabel} aiEnabled={aiEnabled} linkedinEnabled={linkedinEnabled} clayEnabled={clayEnabled} slackEnabled={slackEnabled} emailDefaults={emailDefaults} mailboxes={mailboxes} instructions={instructions} scheduled={scheduled}
         onClose={() => setSelected(null)} onAct={act} onHandleAll={() => handleAll(selectedGroup)} onUnfollow={() => unfollow(selectedGroup)} onError={setError} />}
     </div>
+  );
+}
+
+/** ICP-matchningen som en liten etikett: betyg och procent, i betygets färg. */
+function IcpPill({ c }: { c: DeskCompany }) {
+  if (c.fit_disqualified) return <span className="icp-pill" style={{ ['--fit' as string]: '#dc2626' }} title={c.fit_summary ?? 'Disqualified by your ICP criteria'}>✕ Disq.</span>;
+  if (!c.fit_grade || c.fit_score == null) return <span className="icp-pill none" title="ICP fit not evaluated yet – open the company page to evaluate">Not rated</span>;
+  return (
+    <span className="icp-pill" style={{ ['--fit' as string]: FIT_COLOR[c.fit_grade] ?? '#64748b' }} title={`${FIT_LABEL[c.fit_grade] ?? 'ICP fit'}${c.fit_summary ? ` – ${c.fit_summary}` : ''}`}>
+      <b>{c.fit_grade}</b>{Math.round(c.fit_score)}%
+    </span>
   );
 }
 
@@ -310,6 +323,7 @@ function Insights({ rows, now, open, types }: { rows: Group[]; now: number; open
                 <div className="name">{g.c.quarantined_at && <span title={`In quarantine – do not contact: ${g.c.quarantine_reason ?? ''}`} style={{ marginRight: 4 }}>⛔</span>}{g.c.name}</div>
                 <div className="why">{lead.title}</div>
                 <div className="foot">
+                  <IcpPill c={g.c} />
                   {[...new Set(g.active.map((e) => e.type))].slice(0, 2).map((t) => <TypeChip key={t} t={t} />)}
                   {wk ? <span className="mom">↑ {wk} new this week</span> : <span className="muted">{ago(lead.occurred_at, now)}</span>}
                 </div>

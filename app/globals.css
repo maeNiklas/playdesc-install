@@ -785,3 +785,8 @@ a.dir-name:hover { color: var(--accent); }
 .quar-pop { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; width: 340px; display: grid; gap: 8px; padding: 12px; border: 1px solid #fca5a5; border-radius: 12px; background: var(--bg, #fff); box-shadow: 0 12px 30px rgba(0, 0, 0, .15); }
 .quar-pop label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
 .quar-pop textarea { font: inherit; font-weight: 400; font-size: 13px; }
+
+/* ICP-etikett i Opportunity Desk */
+.icp-pill { --fit: #64748b; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 2px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--fit); background: color-mix(in srgb, var(--fit) 12%, transparent); border: 1px solid color-mix(in srgb, var(--fit) 30%, transparent); }
+.icp-pill b { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--fit); color: #fff; font-size: 11px; }
+.icp-pill.none { color: var(--muted); background: none; border-style: dashed; padding: 1px 8px; font-weight: 500; }
