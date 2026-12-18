@@ -112,7 +112,7 @@ export async function buildCallList(tenantId: string, max = 150, listId: string 
 
   // Huvudlistan: bolag utan aktiva signaler men med bra ICP-matchning (A/B) kommer med längre ned.
   // Namngiven lista: alla bolag i listan, även de utan signaler.
-  const COLS_SEL = 'id, name, domain, description, owner_email, industry, employees, icp_fit, fit_grade, fit_score, fit_summary, fit_disqualified, contacts(id, full_name, title, email, phone, linkedin_url, phone_lookup_status, phone_lookup_at)';
+  const COLS_SEL = 'id, name, domain, description, owner_email, industry, employees, icp_fit, fit_grade, fit_score, fit_summary, fit_disqualified, quarantined_at, quarantine_reason, contacts(id, full_name, title, email, phone, linkedin_url, phone_lookup_status, phone_lookup_at)';
   let fits: unknown[] = [];
   if (mine) {
     const rest = [...mine].filter((id) => !inDesk.has(id));
@@ -128,7 +128,7 @@ export async function buildCallList(tenantId: string, max = 150, listId: string 
   const extra = (fits as (DeskCompany & { description?: string | null })[]).filter((c) => !inDesk.has(c.id));
   if (extra.length) {
     const match = blockMatcher(await listBlocklist(tenantId));
-    for (const c of extra) markBlocked(c.contacts ?? [], match, c.name);
+    for (const c of extra) markBlocked(c.contacts ?? [], match, c.name, c.id);
   }
   const all: Group[] = [...groups, ...extra.map((c) => ({ c, all: [], active: [], score: 0 }))];
 

@@ -38,7 +38,7 @@ export async function searchLinkedInPeople(slug: string, companyId: string, titl
     const match = blockMatcher(await listBlocklist(ctx.tenant.id));
     return { people: people.map((p) => ({
       ...p, saved: known.has(p.linkedin_url?.replace(/\/$/, '').toLowerCase() ?? '') || known.has(p.name.toLowerCase()),
-      blocked_reason: match({ full_name: p.name, linkedin_url: p.linkedin_url }, c.name),
+      blocked_reason: match({ full_name: p.name, linkedin_url: p.linkedin_url }, c.name, companyId),
     })) };
   } catch (e) {
     await li.fail(e);

@@ -67,7 +67,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   const namedLists = tab === 'calllist' ? await listCallLists(ctx.tenant.id) : [];
   const health = tab === 'health' ? await tenantJobHealth(ctx.tenant.id, integrations as any) : [];
   const jobLog = tab === 'health' ? await tenantJobLog(ctx.tenant.id) : [];
-  const blocklist = tab === 'blocklist' ? await listBlocklist(ctx.tenant.id) : [];
+  const blocklist = tab === 'blocklist' ? await listBlocklist(ctx.tenant.id, { quarantine: false }) : [];
   const signalCount = tab === 'data' ? (await createAdminClient().from('events').select('id', { count: 'exact', head: true }).eq('tenant_id', ctx.tenant.id)).count ?? 0 : 0;
   const { data: refGrades } = icp.references.length
     ? await createAdminClient().from('companies').select('id, fit_grade').in('id', icp.references.map((r) => r.id))

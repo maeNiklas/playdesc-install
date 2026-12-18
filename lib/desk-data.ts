@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { DeskCompany, DeskEvent } from './desk';
 import { blockMatcher, listBlocklist, markBlocked } from './blocklist';
 
-const COMPANY_COLS = 'id, name, domain, country, description, owner_email, industry, employees, icp_fit, fit_grade, fit_score, fit_summary, fit_disqualified, crm_id, crm_url, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at, phone_lookup_status, phone_lookup_at)';
+const COMPANY_COLS = 'id, name, domain, country, description, owner_email, industry, employees, icp_fit, fit_grade, fit_score, fit_summary, fit_disqualified, quarantined_at, quarantine_reason, quarantined_by, crm_id, crm_url, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at, phone_lookup_status, phone_lookup_at)';
 const EVENT_COLS = 'id, company_id, contact_id, source, type, title, summary, details, subject, url, occurred_at, base_score, relevance, status, snoozed_until, handled_at, slack_sent_at';
 
 /**
@@ -36,7 +36,7 @@ export async function loadDeskData(db: SupabaseClient, tenantId: string, days = 
   // Svartlistade personer får en anledning som visas vid block-ikonen.
   if (blocklist.length) {
     const match = blockMatcher(blocklist);
-    for (const c of companies) markBlocked((c as any).contacts ?? [], match, c.name);
+    for (const c of companies) markBlocked((c as any).contacts ?? [], match, c.name, c.id);
   }
   const byCo = new Map<string, any[]>();
   for (const part of activityParts) {

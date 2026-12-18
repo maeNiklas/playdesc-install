@@ -306,7 +306,7 @@ function Insights({ rows, now, open, types }: { rows: Group[]; now: number; open
               <span className="rank">#{i + 1}</span>
               <ScoreRing score={g.score} h={h} />
               <div>
-                <div className="name">{g.c.name}</div>
+                <div className="name">{g.c.quarantined_at && <span title={`In quarantine – do not contact: ${g.c.quarantine_reason ?? ''}`} style={{ marginRight: 4 }}>⛔</span>}{g.c.name}</div>
                 <div className="why">{lead.title}</div>
                 <div className="foot">
                   {[...new Set(g.active.map((e) => e.type))].slice(0, 2).map((t) => <TypeChip key={t} t={t} />)}
@@ -636,7 +636,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
         <div className="dz-id">
           <span className="dz-logo" style={{ background: colorFor(c.name) }}>{(c.name || '?').trim().charAt(0).toUpperCase()}</span>
           <div style={{ minWidth: 0 }}>
-            <h2>{c.name}</h2>
+            <h2>{c.name}{c.quarantined_at && <span className="dir-tag quar" style={{ marginLeft: 8, verticalAlign: 'middle' }} title={c.quarantine_reason ?? undefined}>⛔ Quarantine</span>}</h2>
             <div className="dz-meta">
               {c.domain && <a href={`https://${c.domain}`} target="_blank" rel="noreferrer">{c.domain} ↗</a>}
               {facts.map((f) => <span key={f as string}>{f}</span>)}
@@ -683,6 +683,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
           </section>
         )}
 
+        {c.quarantined_at && <div className="dz-warn quar"><b>⛔ In quarantine – do not contact anyone at {c.name}.</b> {c.quarantine_reason}{c.quarantined_by ? <span style={{ opacity: .75 }}> · by {c.quarantined_by}</span> : null}</div>}
         {c.fit_disqualified && <div className="dz-warn"><b>Disqualified by your ICP criteria.</b> {c.fit_summary}</div>}
 
         {aiEnabled && <PrecontactBrief slug={slug} companyId={c.id} companyName={c.name} />}

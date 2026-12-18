@@ -17,6 +17,7 @@ import { FIT_COLOR, FIT_LABEL, FitRing } from '../../../../components/FitRing';
 import { AllabolagButton, CrmSyncButton, EvaluateFitButton } from '../FitButtons';
 import { fmtTkr } from '@/lib/allabolag';
 import { followCompany, setInSourcing } from '../sourcing-actions';
+import { liftQuarantine, quarantineCompany } from '../actions';
 import { ContactEmailPrefs } from '../../../../components/ContactEmailPrefs';
 import { Sidebar } from '../../../../components/Sidebar';
 
@@ -29,7 +30,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
   const ctx = await getTenantContext(slug);
   const [{ data: c }, { data: events }, emailDefaults, integrations, { data: activities }] = await Promise.all([
     ctx.supabase.from('companies')
-      .select('id, name, domain, country, description, industry, employees, owner_email, linkedin_url, crm_url, created_at, fit_score, fit_grade, fit_summary, fit_reasons, fit_sources, fit_evaluated_at, fit_evaluated_by, fit_disqualified, fit_disqualified_reason, fit_qualifiers_met, fit_revenue_bonus, org_number, revenue_tkr, profit_tkr, financial_year, financials_source_url, financials_at, revenue_icp_match, revenue_icp_note, is_reference, reference_note, in_sourcing, unfollowed_at, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at)')
+      .select('id, name, domain, country, description, industry, employees, owner_email, linkedin_url, crm_url, created_at, fit_score, fit_grade, fit_summary, fit_reasons, fit_sources, fit_evaluated_at, fit_evaluated_by, fit_disqualified, fit_disqualified_reason, fit_qualifiers_met, fit_revenue_bonus, org_number, revenue_tkr, profit_tkr, financial_year, financials_source_url, financials_at, revenue_icp_match, revenue_icp_note, is_reference, reference_note, in_sourcing, unfollowed_at, quarantined_at, quarantine_reason, quarantined_by, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at)')
       .eq('tenant_id', ctx.tenant.id).eq('id', id).maybeSingle(),
     ctx.supabase.from('events')
       .select('id, type, title, summary, details, subject, url, occurred_at, source, status, contact_id')
@@ -55,8 +56,19 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
       <div className="main">
         <div className="topbar"><div className="crumb"><span className="av" style={{ background: '#0f766e' }}>B</span><Link href={`/t/${slug}/companies`}>Companies</Link>&nbsp;·&nbsp;{c.name}</div></div>
         <div className="page"><div className="page-inner wide">
+          {c.quarantined_at && (
+            <div className="quar-banner" role="alert">
+              <span className="quar-ico" aria-hidden="true">⛔</span>
+              <div className="quar-text">
+                <b>In quarantine – do not contact anyone at {c.name}</b>
+                <div className="quar-reason">{c.quarantine_reason}</div>
+                <div className="quar-meta">Since {new Date(c.quarantined_at).toLocaleDateString('en-GB', { timeZone: 'Europe/Stockholm', day: 'numeric', month: 'short', year: 'numeric' })}{c.quarantined_by ? ` · by ${c.quarantined_by}` : ''} · Emails, LinkedIn messages and call lists are blocked for everyone here.</div>
+              </div>
+              <form action={liftQuarantine.bind(null, slug, c.id)}><button className="btn">Lift quarantine</button></form>
+            </div>
+          )}
           <div className="card">
-            <h2>{c.name}</h2>
+            <h2>{c.name}{c.quarantined_at && <span className="dir-tag quar" style={{ marginLeft: 8, verticalAlign: 'middle' }} title={c.quarantine_reason ?? undefined}>⛔ Quarantine</span>}</h2>
             <dl className="fields">
               <dt>Domain</dt><dd>{c.domain ? <a href={`https://${c.domain}`} target="_blank" rel="noreferrer">{c.domain}</a> : '–'}</dd>
               <dt>Country</dt><dd>{c.country ?? '–'}</dd>
@@ -81,6 +93,17 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
             <AllabolagButton slug={slug} companyId={c.id} done={Boolean(c.org_number)} enabled={hasAi} />
             {linkedin && <div><EnrichFromLinkedIn slug={slug} companyId={c.id} /></div>}
             {crmRow && <CrmSyncButton slug={slug} companyId={c.id} label={crmRow.provider === 'hubspot' ? 'HubSpot' : 'Attio'} />}
+            {!c.quarantined_at && (
+              <details className="quar-open">
+                <summary className="btn">⛔ Put in quarantine</summary>
+                <form action={quarantineCompany.bind(null, slug, c.id)} className="quar-form">
+                  <label>Why should nobody at {c.name} be contacted?
+                    <textarea name="reason" required rows={2} maxLength={500} placeholder="e.g. Ongoing procurement – we are not allowed to contact them until it is done" />
+                  </label>
+                  <div className="acts"><button className="btn-danger">Put in quarantine</button><span className="muted" style={{ fontSize: 12 }}>Blocks emails, LinkedIn messages and call lists for everyone at the company until you lift it.</span></div>
+                </form>
+              </details>
+            )}
             {c.unfollowed_at ? (
             <form action={followCompany.bind(null, slug, c.id)} className="acts" style={{ alignItems: 'center' }}>
               <button className="btn">↺ Follow again</button>
@@ -169,7 +192,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
                     const mine = evs.filter((e) => e.contact_id === p.id);
                     return (
                       <tr key={p.id}>
-                        <td><b>{p.full_name}</b><BlockedIcon reason={blockedOf?.(p, c.name)} />{p.title && <div className="muted">{p.title}</div>}</td>
+                        <td><b>{p.full_name}</b><BlockedIcon reason={blockedOf?.(p, c.name, c.id)} />{p.title && <div className="muted">{p.title}</div>}</td>
                         <td><ContactLinkedInField slug={slug} contactId={p.id} url={p.linkedin_url} clay={clay} lookupStatus={p.linkedin_lookup_status} lookupAt={p.linkedin_lookup_at} /></td>
                         <td><ContactEmailField slug={slug} contactId={p.id} email={p.email} clay={clay} lookupStatus={p.email_lookup_status} lookupAt={p.email_lookup_at} /></td>
                         <td>{p.phone ? <a href={`tel:${p.phone.replace(/\s/g, '')}`}>{p.phone}</a> : <span className="muted">–</span>}</td>

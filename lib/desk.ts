@@ -24,7 +24,7 @@ export type DeskContact = {
 };
 export type DeskCompany = {
   id: string; name: string; domain: string | null; owner_email: string | null; industry: string | null;
-  employees: number | null; icp_fit: number; fit_grade?: string | null; fit_score?: number | null; fit_summary?: string | null; fit_disqualified?: boolean | null; crm_id?: string | null; crm_url?: string | null; people_lookup_status?: string | null; people_lookup_at?: string | null; contacts: DeskContact[]; activities?: import('../app/components/ActivityList').ActivityView[];
+  employees: number | null; icp_fit: number; fit_grade?: string | null; fit_score?: number | null; fit_summary?: string | null; fit_disqualified?: boolean | null; quarantined_at?: string | null; quarantine_reason?: string | null; quarantined_by?: string | null; crm_id?: string | null; crm_url?: string | null; people_lookup_status?: string | null; people_lookup_at?: string | null; contacts: DeskContact[]; activities?: import('../app/components/ActivityList').ActivityView[];
 };
 export type DeskEvent = {
   id: string; company_id: string; source: string; type: EventType; title: string; summary: string | null; url: string | null;

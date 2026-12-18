@@ -17,14 +17,15 @@ export const dynamic = 'force-dynamic';
 const PAGE = 50;
 export const maxDuration = 300;
 
-export default async function CompaniesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; sort?: string; page?: string; audience?: string; unfollowed?: string }> }) {
+export default async function CompaniesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ q?: string; sort?: string; page?: string; audience?: string; unfollowed?: string; quarantine?: string }> }) {
   const { slug } = await params;
   const sp = await searchParams;
   const q = (sp.q ?? '').trim();
   const sort = sp.sort === 'fit' ? 'fit' : 'name';
   const page = Math.max(1, parseInt(sp.page ?? '1', 10) || 1);
   const unfollowed = sp.unfollowed === '1';
-  const audience = !unfollowed && sp.audience === '1';
+  const quarantine = !unfollowed && sp.quarantine === '1';
+  const audience = !unfollowed && !quarantine && sp.audience === '1';
   const ctx = await getTenantContext(slug);
   return (
     <div className="app">
@@ -41,16 +42,17 @@ export default async function CompaniesPage({ params, searchParams }: { params: 
               <button className="btn-primary">Search</button>
             </form>
             <nav className="dir-seg" aria-label="Sort">
-              <Link href={`/t/${slug}/companies${q ? `?q=${encodeURIComponent(q)}` : ''}`} aria-current={sort === 'name' && !audience && !unfollowed ? 'true' : undefined}>A–Z</Link>
-              <Link href={`/t/${slug}/companies?sort=fit${q ? `&q=${encodeURIComponent(q)}` : ''}`} aria-current={sort === 'fit' && !audience && !unfollowed ? 'true' : undefined}>Best fit</Link>
+              <Link href={`/t/${slug}/companies${q ? `?q=${encodeURIComponent(q)}` : ''}`} aria-current={sort === 'name' && !audience && !unfollowed && !quarantine ? 'true' : undefined}>A–Z</Link>
+              <Link href={`/t/${slug}/companies?sort=fit${q ? `&q=${encodeURIComponent(q)}` : ''}`} aria-current={sort === 'fit' && !audience && !unfollowed && !quarantine ? 'true' : undefined}>Best fit</Link>
               <Link href={`/t/${slug}/companies?audience=1${q ? `&q=${encodeURIComponent(q)}` : ''}`} aria-current={audience ? 'true' : undefined}>Signal Sourcing</Link>
               <Link href={`/t/${slug}/companies?unfollowed=1${q ? `&q=${encodeURIComponent(q)}` : ''}`} aria-current={unfollowed ? 'true' : undefined}>Not followed</Link>
+              <Link href={`/t/${slug}/companies?quarantine=1${q ? `&q=${encodeURIComponent(q)}` : ''}`} aria-current={quarantine ? 'true' : undefined}>⛔ Quarantine</Link>
             </nav>
           </DirHeader>
-          <Suspense key={`${q}|${page}|${sort}|${audience}|${unfollowed}`} fallback={<TableSkeleton />}>
+          <Suspense key={`${q}|${page}|${sort}|${audience}|${unfollowed}|${quarantine}`} fallback={<TableSkeleton />}>
             {unfollowed
               ? <UnfollowedTable slug={slug} tenantId={ctx.tenant.id} q={q} canDelete={ctx.canManage} />
-              : <CompaniesTable slug={slug} tenantId={ctx.tenant.id} q={q} page={page} sort={sort} audience={audience} canDelete={ctx.canManage} />}
+              : <CompaniesTable slug={slug} tenantId={ctx.tenant.id} q={q} page={page} sort={sort} audience={audience} quarantine={quarantine} canDelete={ctx.canManage} />}
           </Suspense>
         </div></div>
       </div>
@@ -75,14 +77,15 @@ async function UnfollowedTable({ slug, tenantId, q, canDelete }: { slug: string;
 }
 
 /** Tabellen hämtas för sig och strömmas in, så att meny och rubrik visas direkt. */
-async function CompaniesTable({ slug, tenantId, q, page, sort, audience, canDelete }: { slug: string; tenantId: string; q: string; page: number; sort: 'name' | 'fit'; audience: boolean; canDelete: boolean }) {
+async function CompaniesTable({ slug, tenantId, q, page, sort, audience, quarantine = false, canDelete }: { slug: string; tenantId: string; q: string; page: number; sort: 'name' | 'fit'; audience: boolean; quarantine?: boolean; canDelete: boolean }) {
   // Åtkomsten är redan kontrollerad – servernyckeln slipper behörighetsregeln per rad (även i räkningarna).
   const db = createAdminClient();
   let query = db.from('companies')
-    .select('id, name, domain, country, description, fit_grade, fit_score, fit_summary, fit_disqualified, is_reference, in_sourcing, unfollowed_at, contacts(count), events(count)', { count: 'exact' })
+    .select('id, name, domain, country, description, fit_grade, fit_score, fit_summary, fit_disqualified, is_reference, in_sourcing, unfollowed_at, quarantined_at, quarantine_reason, contacts(count), events(count)', { count: 'exact' })
     .eq('tenant_id', tenantId).range((page - 1) * PAGE, page * PAGE - 1);
   query = sort === 'fit' ? query.order('fit_score', { ascending: false, nullsFirst: false }).order('name') : query.order('name');
   if (audience) query = query.eq('in_sourcing', true);
+  if (quarantine) query = query.not('quarantined_at', 'is', null);
   if (q) { const s = q.replace(/[%_,()]/g, ''); query = query.or(`name.ilike.%${s}%,domain.ilike.%${s}%,country.ilike.%${s}%`); }
   const [{ data, count: total }, { data: unscored }, integrations] = await Promise.all([
     query,
@@ -114,6 +117,7 @@ async function CompaniesTable({ slug, tenantId, q, page, sort, audience, canDele
                         <div>
                           <Link className="dir-name" href={`/t/${slug}/companies/${c.id}`}>{c.name}</Link>
                           {c.domain ? <a className="dir-sub" href={`https://${c.domain}`} target="_blank" rel="noreferrer">{c.domain} ↗</a> : <span className="dir-sub">No domain</span>}
+                          {c.quarantined_at && <span className="dir-tag quar" title={`Do not contact: ${c.quarantine_reason ?? ''}`}>⛔ Quarantine – {c.quarantine_reason}</span>}
                           {c.is_reference && <span className="dir-tag ref">★ Reference</span>}
                           {c.in_sourcing && <span className="dir-tag ref" title="In the Signal Sourcing audience">◎ Signal Sourcing</span>}
                           {c.fit_disqualified && <span className="dir-tag bad">Disqualified</span>}

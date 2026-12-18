@@ -43,3 +43,21 @@ export async function syncCompanyCrm(slug: string, companyId: string): Promise<{
     return { error: String(e?.message ?? e).slice(0, 300) };
   }
 }
+
+/** Lägger ett bolag i karantän: ingen på bolaget kontaktas (mejl, LinkedIn, ringlistor) och anledningen visas överallt. */
+export async function quarantineCompany(slug: string, companyId: string, fd: FormData) {
+  const ctx = await getTenantContext(slug);
+  const reason = String(fd.get('reason') ?? '').trim().slice(0, 500);
+  if (!reason) return;
+  await ctx.supabase.from('companies').update({ quarantined_at: new Date().toISOString(), quarantine_reason: reason, quarantined_by: ctx.email })
+    .eq('tenant_id', ctx.tenant.id).eq('id', companyId);
+  revalidatePath(`/t/${slug}`, 'layout');
+}
+
+/** Tar bort karantänen – bolaget kan kontaktas igen. */
+export async function liftQuarantine(slug: string, companyId: string) {
+  const ctx = await getTenantContext(slug);
+  await ctx.supabase.from('companies').update({ quarantined_at: null, quarantine_reason: null, quarantined_by: null })
+    .eq('tenant_id', ctx.tenant.id).eq('id', companyId);
+  revalidatePath(`/t/${slug}`, 'layout');
+}

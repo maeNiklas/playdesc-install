@@ -760,3 +760,22 @@ a.dir-name:hover { color: var(--accent); }
 .crm-freq + p { margin-left: 0 !important; }
 .dir-seg button { padding: 5px 12px; border-radius: 7px; font-size: 13px; color: var(--muted); font-weight: 500; background: none; border: 0; cursor: pointer; }
 .dir-seg button[aria-current="true"] { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+/* Karantän för bolag */
+.dir-tag.quar { background: #7f1d1d; color: #fff; text-transform: none; letter-spacing: 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.quar-banner { display: flex; align-items: flex-start; gap: 14px; padding: 14px 18px; border-radius: 14px; background: linear-gradient(135deg, #fef2f2, #fee2e2); border: 1.5px solid #dc2626; color: #7f1d1d; box-shadow: 0 6px 18px rgba(220, 38, 38, .12); }
+.quar-ico { font-size: 26px; line-height: 1; }
+.quar-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.quar-text b { font-size: 15px; }
+.quar-reason { font-size: 14px; white-space: pre-wrap; }
+.quar-meta { font-size: 12px; opacity: .8; }
+.quar-open { margin-top: 4px; }
+.quar-open > summary { list-style: none; display: inline-block; cursor: pointer; color: #b91c1c; border-color: #fca5a5; }
+.quar-open > summary::-webkit-details-marker { display: none; }
+.quar-open[open] > summary { background: #fee2e2; }
+.quar-form { display: grid; gap: 8px; margin-top: 8px; padding: 12px; border: 1px solid #fca5a5; border-radius: 10px; background: #fff7f7; max-width: 640px; }
+.quar-form label { display: grid; gap: 4px; font-weight: 600; font-size: 13px; }
+.quar-form textarea { font: inherit; font-weight: 400; }
+.btn-danger { background: #dc2626; color: #fff; border: 0; border-radius: 8px; padding: 6px 14px; font-weight: 600; cursor: pointer; }
+.btn-danger:hover { background: #b91c1c; }
+.dz-warn.quar { background: #7f1d1d; color: #fff; font-size: 14px; }
