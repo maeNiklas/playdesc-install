@@ -12,6 +12,7 @@ import { distillInstruction, enforceRules } from '@/lib/email-learning';
 import { sendMail } from '@/lib/mailbox';
 import { sendAtForDay } from '@/lib/scheduled';
 import { isWorkingTime, nextSendTime } from '@/lib/work-hours';
+import { emailQuotaBlock, getSendingSettings } from '@/lib/sending-settings';
 import { getTenantContext } from '@/lib/auth';
 import { contextPrompt, getEmailGuide } from '@/lib/context';
 import { ensureCompanyInCrm, logActivityToCrm } from '@/lib/crm';
@@ -179,9 +180,11 @@ export async function sendDraftEmail(slug: string, input: { companyId: string; c
   const blocked = await blockedReason(ctx.tenant.id, p.id);
   if (blocked) return { error: `${p.full_name} is on the do-not-contact list: ${blocked}` };
   if (!p.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p.email)) return { error: `${p.full_name} has no valid email address.` };
-  if (!isWorkingTime()) {
-    // Utanför arbetstid: köa mejlet till 08:30 nästa arbetsdag i stället för att skicka direkt.
-    const q = await queueEmail(ctx.tenant.id, ctx.email, { ...input, subject, body }, p, nextSendTime().toISOString(), 1);
+  // Kundens utskicksregler (Settings → Sending): utanför tiderna, vid paus eller nått dygnstak köas mejlet i stället.
+  const rules = await getSendingSettings(ctx.tenant.id);
+  const hold = rules.paused || !isWorkingTime(new Date(), rules.email) || Boolean(await emailQuotaBlock(ctx.tenant.id, ctx.email, rules));
+  if (hold) {
+    const q = await queueEmail(ctx.tenant.id, ctx.email, { ...input, subject, body }, p, nextSendTime(new Date(), rules.email).toISOString(), 1);
     if ('error' in q) return { error: q.error };
     if (input.markEmailed) await markLatestEmailed(slug, ctx.tenant.id, input.companyId, p.id);
     revalidatePath(`/t/${slug}`, 'layout');
@@ -250,8 +253,9 @@ export async function scheduleDraftEmail(slug: string, input: MailInput & { days
   const ctx = await getTenantContext(slug);
   const v = await validRecipient(ctx.tenant.id, input);
   if ('error' in v) return { error: v.error };
-  const base = input.baseAt ? new Date(input.baseAt) : nextSendTime();
-  const q = await queueEmail(ctx.tenant.id, ctx.email, input, v.p, sendAtForDay(Math.max(1, Math.round(input.days)), base), input.step ?? null);
+  const rules = await getSendingSettings(ctx.tenant.id);
+  const base = input.baseAt ? new Date(input.baseAt) : nextSendTime(new Date(), rules.email);
+  const q = await queueEmail(ctx.tenant.id, ctx.email, input, v.p, sendAtForDay(Math.max(1, Math.round(input.days)), base, rules.email), input.step ?? null);
   if ('error' in q) return { error: q.error };
   revalidatePath(`/t/${slug}`, 'layout');
   return { ok: true, id: q.id, send_at: q.send_at };

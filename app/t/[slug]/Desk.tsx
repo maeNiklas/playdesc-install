@@ -18,7 +18,7 @@ import {
 } from '@/lib/desk';
 import { EMAIL_LANGUAGES, MAX_DAYS_BETWEEN, MAX_SEQUENCE_STEPS, type EmailDefaults, type EmailInstruction } from '@/lib/email-prefs';
 import { FIT_COLOR, FIT_LABEL, FitRing } from '../../components/FitRing';
-import { followUpTime, isWorkingTime, nextSendTime, WORK_HOURS_LABEL } from '@/lib/work-hours';
+import { DEFAULT_HOURS, followUpTime, hhmm, hoursLabel, isWorkingTime, nextSendTime, type SendHours } from '@/lib/work-hours';
 import { passesSensitivity, SENSITIVITY, type SensitivityLevel } from '@/lib/sensitivity';
 import { ResearchNote, shareResearch, type ResearchInfo } from '../../components/ResearchNote';
 import { unfollowCompany } from './companies/sourcing-actions';
@@ -28,7 +28,7 @@ type View = 'active' | 'hot' | 'handled';
 type MailboxRef = { id: string; address: string; isDefault: boolean };
 export type ScheduledRef = { id: string; contact_id: string | null; step: number | null; subject: string; send_at: string; user_email: string };
 /** Samma regel som servern: dag N kl 08:30 svensk tid räknat från första utskicket, aldrig på helg. */
-const dayToDate = (days: number) => followUpTime(days, nextSendTime());
+const dayToDate = (days: number, h: SendHours) => followUpTime(days, nextSendTime(new Date(), h), h);
 const fmtWhen = (d: Date | string) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const VIEW_TITLE: Record<View, string> = { active: 'Opportunity Desk', hot: 'Hot companies', handled: 'Handled' };
 
@@ -39,8 +39,8 @@ const TypeChip = ({ t }: { t: string }) => (
   <span className={`chip c-${t in TYPE_LABELS ? t : 'other'}`}>{TYPE_LABELS[t as keyof typeof TYPE_LABELS] ?? 'Other'}</span>
 );
 
-export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiEnabled, linkedinEnabled = false, clayEnabled = false, slackEnabled = false, emailDefaults, mailboxes, instructions, scheduled, sensitivity }: {
-  slug: string; view: View; me: string; companies: DeskCompany[]; events: DeskEvent[]; crmLabel: string | null; aiEnabled: boolean; linkedinEnabled?: boolean; clayEnabled?: boolean; slackEnabled?: boolean; emailDefaults: EmailDefaults; mailboxes: MailboxRef[]; instructions: EmailInstruction[]; scheduled: ScheduledRef[]; sensitivity: SensitivityLevel;
+export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiEnabled, linkedinEnabled = false, clayEnabled = false, slackEnabled = false, emailDefaults, mailboxes, instructions, scheduled, sensitivity, hours = DEFAULT_HOURS }: {
+  hours?: SendHours; slug: string; view: View; me: string; companies: DeskCompany[]; events: DeskEvent[]; crmLabel: string | null; aiEnabled: boolean; linkedinEnabled?: boolean; clayEnabled?: boolean; slackEnabled?: boolean; emailDefaults: EmailDefaults; mailboxes: MailboxRef[]; instructions: EmailInstruction[]; scheduled: ScheduledRef[]; sensitivity: SensitivityLevel;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -242,7 +242,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
       </div>
       <div className="footer">{rows.length} companies · {rows.reduce((s, r) => s + r.list.length, 0)} signals{belowRows.length ? ` · ${belowRows.length} below sensitivity` : ''}</div>
 
-      {selectedGroup && <Drawer key={selectedGroup.c.id} g={selectedGroup} now={now} slug={slug} crmLabel={crmLabel} aiEnabled={aiEnabled} linkedinEnabled={linkedinEnabled} clayEnabled={clayEnabled} slackEnabled={slackEnabled} emailDefaults={emailDefaults} mailboxes={mailboxes} instructions={instructions} scheduled={scheduled}
+      {selectedGroup && <Drawer key={selectedGroup.c.id} g={selectedGroup} now={now} slug={slug} crmLabel={crmLabel} aiEnabled={aiEnabled} linkedinEnabled={linkedinEnabled} clayEnabled={clayEnabled} slackEnabled={slackEnabled} emailDefaults={emailDefaults} mailboxes={mailboxes} instructions={instructions} scheduled={scheduled} hours={hours}
         onClose={() => setSelected(null)} onAct={act} onHandleAll={() => handleAll(selectedGroup)} onUnfollow={() => unfollow(selectedGroup)} onError={setError} />}
     </div>
   );
@@ -386,9 +386,9 @@ function Insights({ rows, now, open, types }: { rows: Group[]; now: number; open
   );
 }
 
-function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnabled, slackEnabled, emailDefaults, mailboxes, instructions, scheduled, onClose, onAct, onHandleAll, onUnfollow, onError }: {
+function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnabled, slackEnabled, emailDefaults, mailboxes, instructions, scheduled, hours, onClose, onAct, onHandleAll, onUnfollow, onError }: {
   onHandleAll: () => void; onUnfollow: () => void;
-  g: Group; now: number; slug: string; crmLabel: string | null; aiEnabled: boolean; linkedinEnabled: boolean; clayEnabled: boolean; slackEnabled: boolean; emailDefaults: EmailDefaults; mailboxes: MailboxRef[]; instructions: EmailInstruction[]; scheduled: ScheduledRef[];
+  hours: SendHours; g: Group; now: number; slug: string; crmLabel: string | null; aiEnabled: boolean; linkedinEnabled: boolean; clayEnabled: boolean; slackEnabled: boolean; emailDefaults: EmailDefaults; mailboxes: MailboxRef[]; instructions: EmailInstruction[]; scheduled: ScheduledRef[];
   onClose: () => void; onAct: (e: DeskEvent, s: string) => void; onError: (m: string) => void;
 }) {
   const h = heat(g.score);
@@ -427,9 +427,9 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
   const [sentSteps, setSentSteps] = useState<Record<number, string>>({});
   async function send(e: DraftedEmail, i: number) {
     if (!person?.email) return onError('This person has no email address.');
-    const later = !isWorkingTime();
+    const later = !isWorkingTime(new Date(), hours);
     if (!window.confirm(later
-      ? `It's outside working hours (${WORK_HOURS_LABEL}).\n\nEmail ${e.step} to ${person.full_name} <${person.email}> will be sent automatically from ${mailbox} on ${fmtWhen(nextSendTime())}.`
+      ? `It's outside working hours (${hoursLabel(hours)}).\n\nEmail ${e.step} to ${person.full_name} <${person.email}> will be sent automatically from ${mailbox} on ${fmtWhen(nextSendTime(new Date(), hours))}.`
       : `Send email ${e.step} to ${person.full_name} <${person.email}> from ${mailbox}?`)) return;
     setSending(i);
     const res = await sendDraftEmail(slug, { companyId: c.id, contactId: person.id, subject: e.subject, body: e.body, markEmailed: e.step === 1, mailboxId: fromId || null });
@@ -440,7 +440,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
   }
   async function schedule(e: DraftedEmail, i: number) {
     if (!person?.email) return onError('This person has no email address.');
-    const when = fmtWhen(dayToDate(e.send_after_days));
+    const when = fmtWhen(dayToDate(e.send_after_days, hours));
     if (!window.confirm(`Schedule email ${e.step} to ${person.full_name} <${person.email}> from ${mailbox}?\n\nIt will be sent automatically on ${when}.`)) return;
     setSending(i);
     const res = await scheduleDraftEmail(slug, { companyId: c.id, contactId: person.id, subject: e.subject, body: e.body, mailboxId: fromId || null, days: e.send_after_days, step: e.step });
@@ -451,9 +451,9 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
   }
   async function sendAll() {
     if (!drafts || !person?.email) return;
-    const firstWhen = isWorkingTime() ? 'now' : fmtWhen(nextSendTime());
-    const plan = drafts.map((e, i) => `Email ${e.step}: ${i === 0 || e.send_after_days === 0 ? firstWhen : fmtWhen(dayToDate(e.send_after_days - drafts[0].send_after_days))}`).join('\n');
-    if (!window.confirm(`${firstWhen === 'now' ? 'Send' : 'Queue'} the sequence to ${person.full_name} <${person.email}> from ${mailbox}?\n\n${plan}\n\nEmails only go out ${WORK_HOURS_LABEL}. Follow-ups are sent automatically – cancel them here if ${person.full_name.split(' ')[0]} replies.`)) return;
+    const firstWhen = isWorkingTime(new Date(), hours) ? 'now' : fmtWhen(nextSendTime(new Date(), hours));
+    const plan = drafts.map((e, i) => `Email ${e.step}: ${i === 0 || e.send_after_days === 0 ? firstWhen : fmtWhen(dayToDate(e.send_after_days - drafts[0].send_after_days, hours))}`).join('\n');
+    if (!window.confirm(`${firstWhen === 'now' ? 'Send' : 'Queue'} the sequence to ${person.full_name} <${person.email}> from ${mailbox}?\n\n${plan}\n\nEmails only go out ${hoursLabel(hours)}. Follow-ups are sent automatically – cancel them here if ${person.full_name.split(' ')[0]} replies.`)) return;
     setSending(-1);
     const res = await sendSequence(slug, { companyId: c.id, contactId: person.id, mailboxId: fromId || null, emails: drafts });
     setSending(null);
@@ -625,8 +625,8 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
       )}
       {drafts && mailbox && person?.email && drafts.length > 1 && (
         <div className="sched-bar">
-          <span className="muted" style={{ fontSize: 12 }}>{isWorkingTime() ? 'Email 1 is sent now' : `Outside working hours – email 1 goes out ${fmtWhen(nextSendTime())}`}; follow-ups go out automatically at 08:30 (Swedish time) on their day. Emails are only sent {WORK_HOURS_LABEL}.</span>
-          <button className="btn-primary" onClick={sendAll} disabled={sending !== null || Object.keys(sentSteps).length > 0}>{sending === -1 ? 'Sending…' : isWorkingTime() ? '✉ Send sequence' : '⏱ Queue sequence'}</button>
+          <span className="muted" style={{ fontSize: 12 }}>{isWorkingTime(new Date(), hours) ? 'Email 1 is sent now' : `Outside working hours – email 1 goes out ${fmtWhen(nextSendTime(new Date(), hours))}`}; follow-ups go out automatically at {hhmm(hours.start)} (Swedish time) on their day. Emails are only sent {hoursLabel(hours)}.</span>
+          <button className="btn-primary" onClick={sendAll} disabled={sending !== null || Object.keys(sentSteps).length > 0}>{sending === -1 ? 'Sending…' : isWorkingTime(new Date(), hours) ? '✉ Send sequence' : '⏱ Queue sequence'}</button>
         </div>
       )}
       {drafts?.map((e, i) => (
@@ -643,10 +643,10 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
               ? <span className="muted" style={{ fontSize: 12 }}>✓ {sentSteps[i]}</span>
               : e.send_after_days > 0 && drafts.length > 1
                 ? <>
-                    <button className="btn-primary" onClick={() => schedule(e, i)} disabled={sending !== null}>{sending === i ? 'Scheduling…' : `⏱ Schedule for ${fmtWhen(dayToDate(e.send_after_days))}`}</button>
-                    <button className="btn" onClick={() => send(e, i)} disabled={sending !== null}>{isWorkingTime() ? 'Send now instead' : `Send ${fmtWhen(nextSendTime())} instead`}</button>
+                    <button className="btn-primary" onClick={() => schedule(e, i)} disabled={sending !== null}>{sending === i ? 'Scheduling…' : `⏱ Schedule for ${fmtWhen(dayToDate(e.send_after_days, hours))}`}</button>
+                    <button className="btn" onClick={() => send(e, i)} disabled={sending !== null}>{isWorkingTime(new Date(), hours) ? 'Send now instead' : `Send ${fmtWhen(nextSendTime(new Date(), hours))} instead`}</button>
                   </>
-                : <button className="btn-primary" onClick={() => send(e, i)} disabled={sending !== null}>{sending === i ? 'Sending…' : isWorkingTime() ? `Send${drafts.length > 1 ? ` email ${e.step}` : ''} now` : `⏱ Send ${fmtWhen(nextSendTime())}`}</button>)}
+                : <button className="btn-primary" onClick={() => send(e, i)} disabled={sending !== null}>{sending === i ? 'Sending…' : isWorkingTime(new Date(), hours) ? `Send${drafts.length > 1 ? ` email ${e.step}` : ''} now` : `⏱ Send ${fmtWhen(nextSendTime(new Date(), hours))}`}</button>)}
           </div>
         </div>
       ))}

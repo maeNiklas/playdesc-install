@@ -24,6 +24,9 @@ import { DeleteSignalsForm } from './DeleteSignalsForm';
 import { listWebhooks } from '@/lib/webhooks';
 import { TYPE_LABELS } from '@/lib/scoring';
 import { PasswordForm } from './PasswordForm';
+import { SendingRules } from './SendingRules';
+import { getSendingSettings } from '@/lib/sending-settings';
+import { getLinkedInSettings } from '@/lib/linkedin-queue';
 import { ChannelsCard, MappingCard, MatchingCard, type ChannelStat, type HookForMapping } from './IntakeSettings';
 import { applyMapping, getIntake, listPaths, parseMapping } from '@/lib/intake';
 import { fromClay } from '@/lib/normalize';
@@ -44,7 +47,7 @@ const GUIDE_CSS = `.mcp-guides{display:grid;grid-template-columns:repeat(auto-fi
 export default async function SettingsPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string }> }) {
   const { slug } = await params;
   const { tab: t } = await searchParams;
-  const tab = t === 'users' || t === 'api' || t === 'mcp' || t === 'emails' || t === 'icp' || t === 'webhooks' || t === 'data' || t === 'system' || t === 'intake' || t === 'blocklist' || t === 'calllist' || t === 'health' ? t : 'integrations';
+  const tab = t === 'users' || t === 'api' || t === 'mcp' || t === 'emails' || t === 'icp' || t === 'webhooks' || t === 'data' || t === 'system' || t === 'intake' || t === 'blocklist' || t === 'calllist' || t === 'health' || t === 'sending' ? t : 'integrations';
   const ctx = await getTenantContext(slug);
   if (!ctx.canManage) notFound();
   const [{ data: members }, { data: keyRow }, integrations, mcp, emailDefaults, instructions, icp, { data: topFit }, sensitivity] = await Promise.all([
@@ -67,6 +70,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   const namedLists = tab === 'calllist' ? await listCallLists(ctx.tenant.id) : [];
   const health = tab === 'health' ? await tenantJobHealth(ctx.tenant.id, integrations as any) : [];
   const jobLog = tab === 'health' ? await tenantJobLog(ctx.tenant.id) : [];
+  const sendingRules = tab === 'sending' ? await Promise.all([getSendingSettings(ctx.tenant.id), getLinkedInSettings(ctx.tenant.id)]) : null;
   const blocklist = tab === 'blocklist' ? await listBlocklist(ctx.tenant.id, { quarantine: false }) : [];
   const signalCount = tab === 'data' ? (await createAdminClient().from('events').select('id', { count: 'exact', head: true }).eq('tenant_id', ctx.tenant.id)).count ?? 0 : 0;
   const { data: refGrades } = icp.references.length
@@ -219,6 +223,15 @@ export default async function SettingsPage({ params, searchParams }: { params: P
               </div>
             )}
           </div>}
+          {tab === 'sending' && sendingRules && <SendingRules slug={slug} canManage={!!ctx.canManage} v={{
+            paused: sendingRules[0].paused,
+            email: sendingRules[0].email,
+            li: {
+              days: sendingRules[1].days?.length ? sendingRules[1].days : sendingRules[1].weekdays_only ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6],
+              start: sendingRules[1].window_start, end: sendingRules[1].window_end, dailyLimit: sendingRules[1].daily_limit,
+              minGap: sendingRules[1].min_gap, maxGap: sendingRules[1].max_gap, followupsInWindow: sendingRules[1].followups_in_window, queuePaused: sendingRules[1].paused,
+            },
+          }} />}
           {tab === 'blocklist' && <DoNotContact slug={slug} entries={blocklist} />}
           {tab === 'calllist' && <div className="card">
             <h2>Call list</h2>
@@ -589,6 +602,7 @@ const SETTINGS_NAV = (users: number): { label: string; items: [string, string, s
   { label: 'General', items: [
     ['integrations', 'Integrations', 'CRM, AI, LinkedIn'],
     ['icp', 'ICP & fit', 'Who you sell to'],
+    ['sending', 'Sending rules', 'When and how much is sent'],
     ['emails', 'Emails', 'Language and writing rules'],
     ['users', `Users (${users})`, 'Members and roles'],
     ['blocklist', 'Do not contact', 'People never to contact'],

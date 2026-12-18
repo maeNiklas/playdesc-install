@@ -506,3 +506,40 @@ export async function deleteNamedCallList(slug: string, listId: string) {
   await deleteNamedList(ctx.tenant.id, listId);
   revalidatePath(`/t/${slug}/settings`);
 }
+
+/** Sparar utskicksreglerna (Settings → Sending): global paus, mejlens dagar/tider/gränser och LinkedIns. */
+export async function saveSendingRules(slug: string, _prev: { ok?: string; error?: string } | null, fd: FormData): Promise<{ ok?: string; error?: string }> {
+  const ctx = await getTenantContext(slug);
+  if (!ctx.canManage) return { error: 'Only admins can change the sending rules.' };
+  const int = (k: string, lo: number, hi: number, d: number) => { const n = Math.round(Number(fd.get(k))); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+  const mins = (k: string, d: number) => { const m = String(fd.get(k) ?? '').match(/^(\d{1,2}):(\d{2})/); return m ? Math.min(1439, +m[1] * 60 + +m[2]) : d; };
+  const days = (k: string) => [0, 1, 2, 3, 4, 5, 6].filter((d) => fd.get(`${k}_${d}`) === 'on');
+
+  const eDays = days('email_day'), lDays = days('li_day');
+  const eStart = mins('email_start', 510), eEnd = mins('email_end', 1020);
+  const lStart = mins('li_start', 480), lEnd = mins('li_end', 990);
+  if (!eDays.length) return { error: 'Choose at least one day when emails may be sent.' };
+  if (!lDays.length) return { error: 'Choose at least one day when LinkedIn messages may be sent.' };
+  if (eEnd <= eStart) return { error: 'The email sending window must end after it starts.' };
+  if (lEnd <= lStart) return { error: 'The LinkedIn sending window must end after it starts.' };
+  const minGap = int('li_min_gap', 1, 240, 8);
+  const maxGap = Math.max(minGap, int('li_max_gap', 1, 480, 22));
+  const now = new Date().toISOString();
+  const db = createAdminClient();
+  const [a, b] = await Promise.all([
+    db.from('sending_settings').upsert({
+      tenant_id: ctx.tenant.id, paused: fd.get('paused') === 'on',
+      email_days: eDays, email_start: eStart, email_end: eEnd,
+      email_daily_limit: int('email_daily_limit', 1, 500, 50), email_min_gap: int('email_min_gap', 0, 240, 0),
+      updated_by: ctx.email, updated_at: now,
+    }, { onConflict: 'tenant_id' }),
+    db.from('linkedin_settings').upsert({
+      tenant_id: ctx.tenant.id, days: lDays, weekdays_only: lDays.join() === '1,2,3,4,5', window_start: lStart, window_end: lEnd,
+      daily_limit: int('li_daily_limit', 1, 80, 30), min_gap: minGap, max_gap: maxGap,
+      followups_in_window: fd.get('li_followups_in_window') === 'on', updated_by: ctx.email, updated_at: now,
+    }, { onConflict: 'tenant_id' }),
+  ]);
+  if (a.error || b.error) return { error: (a.error ?? b.error)!.message };
+  revalidatePath(`/t/${slug}`, 'layout');
+  return { ok: 'Sending rules saved – they apply from the next send.' };
+}

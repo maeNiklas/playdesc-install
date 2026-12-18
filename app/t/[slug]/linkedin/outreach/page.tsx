@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getTenantContext } from '@/lib/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { LinkedInSidebar } from '../../../../components/LinkedInSidebar';
-import { cancelOutreachForm, checkOutreachForm, clearQueue, saveQueueSettings, setQueuePaused } from '../actions';
+import { cancelOutreachForm, checkOutreachForm, clearQueue, setQueuePaused } from '../actions';
 import { getLinkedInSettings, hhmm, inWindow, nextWindowOpen, sentToday, startOfToday } from '@/lib/linkedin-queue';
 import { fmtDate, LI_CSS, LI_STATUS, outreachCounts, StatusChip } from '../shared';
 
@@ -71,21 +71,10 @@ export default async function LinkedInOutreach({ params, searchParams }: { param
               <form action={setQueuePaused.bind(null, slug, !qs.paused)}><button className={qs.paused ? 'btn-primary' : 'btn'}>{qs.paused ? '▶ Resume queue' : '❚❚ Pause queue'}</button></form>
               {queued > 0 && <form action={clearQueue.bind(null, slug)}><button className="btn">Remove all {queued} from queue</button></form>}
             </div>
-            {ctx.canManage && (
-              <details>
-                <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>Sending rules</summary>
-                <form action={saveQueueSettings.bind(null, slug)} className="q-form">
-                  <label>Max per day<input type="number" name="daily_limit" min={1} max={80} defaultValue={qs.daily_limit} /></label>
-                  <label>From<input type="time" name="window_start" defaultValue={hhmm(qs.window_start)} /></label>
-                  <label>To<input type="time" name="window_end" defaultValue={hhmm(qs.window_end)} /></label>
-                  <label>Pause min (minutes)<input type="number" name="min_gap" min={1} max={240} defaultValue={qs.min_gap} /></label>
-                  <label>Pause max (minutes)<input type="number" name="max_gap" min={1} max={480} defaultValue={qs.max_gap} /></label>
-                  <label className="q-check"><input type="checkbox" name="weekdays_only" defaultChecked={qs.weekdays_only} /> Weekdays only</label>
-                  <div><button className="btn-primary">Save rules</button></div>
-                </form>
-                <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>LinkedIn restricts accounts that send too much: keep it at around 30 a day, and the pause long enough that the day’s messages spread over your sending hours.</p>
-              </details>
-            )}
+            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+              Sending rules: max {qs.daily_limit} a day, {hhmm(qs.window_start)}–{hhmm(qs.window_end)} Swedish time, {qs.min_gap}–{qs.max_gap} min random pause.{' '}
+              <Link href={`${base}/settings?tab=sending`}>Change sending rules →</Link>
+            </p>
           </div>
 
           <div className="card">

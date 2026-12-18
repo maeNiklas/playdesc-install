@@ -2,12 +2,13 @@ import 'server-only';
 import { track, trackError, trackWarning } from '@/lib/tenant-jobs';
 import { blockedReason } from './blocklist';
 import { sendMail } from './mailbox';
-import { followUpTime, isWorkingTime, nextSendTime } from './work-hours';
+import { DEFAULT_HOURS, followUpTime, isWorkingTime, nextSendTime, type SendHours } from './work-hours';
+import { emailQuotaBlock, getSendingSettings, type SendingSettings } from './sending-settings';
 import { createAdminClient } from './supabase/admin';
 
 /** Utskickstiden för uppföljning "dag N": 08:30 svensk tid N dagar efter basen (första mejlets utskick), aldrig på helg. */
-export function sendAtForDay(days: number, base = nextSendTime()) {
-  return followUpTime(days, base).toISOString();
+export function sendAtForDay(days: number, base?: Date, h: SendHours = DEFAULT_HOURS) {
+  return followUpTime(days, base ?? nextSendTime(new Date(), h), h).toISOString();
 }
 
 export type ScheduledRow = {
@@ -17,13 +18,18 @@ export type ScheduledRow = {
 
 /** Skickar alla schemalagda mejl som är förfallna. Anropas av Vercel Cron. */
 export async function processDueEmails(limit = 100) {
-  // Skicka aldrig utanför arbetstid (mån–fre 08:30–17:00 svensk tid) – det som är förfallet går ut vid nästa körning.
-  if (!isWorkingTime()) return { sent: 0, failed: 0, retried: 0, skipped: 'outside_working_hours' };
+  // Varje kunds regler (Settings → Sending): paus, dagar/tider och gränser. Det som inte får gå ut nu väntar till nästa körning.
   const db = createAdminClient();
+  const settings = new Map<string, SendingSettings>();
+  const rules = async (t: string) => { if (!settings.has(t)) settings.set(t, await getSendingSettings(t)); return settings.get(t)!; };
   const { data: due } = await db.from('scheduled_emails').select('*').eq('status', 'scheduled')
     .lte('send_at', new Date().toISOString()).order('send_at').limit(limit);
-  const results = { sent: 0, failed: 0, retried: 0 };
+  const results = { sent: 0, failed: 0, retried: 0, held: 0 };
+  const heldSenders = new Set<string>();
   for (const m of due ?? []) {
+    const s = await rules(m.tenant_id);
+    if (s.paused || !isWorkingTime(new Date(), s.email) || heldSenders.has(`${m.tenant_id}:${m.user_email}`)) { results.held++; continue; }
+    if (await emailQuotaBlock(m.tenant_id, m.user_email, s)) { heldSenders.add(`${m.tenant_id}:${m.user_email}`); results.held++; continue; }
     // Lås raden så att den inte skickas två gånger om cron överlappar.
     const { data: locked } = await db.from('scheduled_emails').update({ status: 'sending', attempts: m.attempts + 1 })
       .eq('id', m.id).eq('status', 'scheduled').select('id').maybeSingle();

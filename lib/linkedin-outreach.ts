@@ -4,6 +4,8 @@ import { blockedReason } from './blocklist';
 import { getLinkup } from './linkup';
 import { createAdminClient } from './supabase/admin';
 import { linkedInSendTime } from './work-hours';
+import { getLinkedInSettings, inWindow } from './linkedin-queue';
+import { getSendingSettings } from './sending-settings';
 
 /**
  * Körs av cron var 15:e minut: 1) kollar om väntande kontaktförfrågningar har accepterats och schemalägger
@@ -49,8 +51,18 @@ export async function processLinkedInOutreach(deadline: number) {
 
   {
     const { data: due } = await db.from('linkedin_outreach').select('*').eq('status', 'message_scheduled').lte('message_send_at', now.toISOString()).order('message_send_at').limit(60);
+    const holdCache = new Map<string, boolean>();
+    const held = async (t: string) => {
+      // Paus för alla utskick, eller (om kunden valt det) utanför LinkedIn-fönstret: meddelandet väntar.
+      if (!holdCache.has(t)) {
+        const [g, s] = await Promise.all([getSendingSettings(t), getLinkedInSettings(t)]);
+        holdCache.set(t, g.paused || (s.followups_in_window && (s.paused || !inWindow(s))));
+      }
+      return holdCache.get(t)!;
+    };
     for (const o of due ?? []) {
       if (Date.now() > deadline) break;
+      if (await held(o.tenant_id)) continue;
       const { data: locked } = await db.from('linkedin_outreach').update({ status: 'sending', attempts: (o.attempts ?? 0) + 1 }).eq('id', o.id).eq('status', 'message_scheduled').select('id').maybeSingle();
       if (!locked) continue;
       const blocked = o.contact_id ? await blockedReason(o.tenant_id, o.contact_id) : null;

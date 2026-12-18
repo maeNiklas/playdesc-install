@@ -4,18 +4,23 @@ import { getLinkup } from './linkup';
 import { createAdminClient } from './supabase/admin';
 import { track, trackError, trackWarning } from './tenant-jobs';
 import { WORK_TZ } from './work-hours';
+import { getSendingSettings } from './sending-settings';
 
 export type LinkedInSettings = {
   daily_limit: number; window_start: number; window_end: number; min_gap: number; max_gap: number;
   weekdays_only: boolean; paused: boolean; next_send_at: string | null;
+  /** Tillåtna dagar (0 = sön … 6 = lör). null = använd weekdays_only. */
+  days: number[] | null;
+  /** Om meddelanden efter accepterad förfrågan också ska följa tidsfönstret. */
+  followups_in_window: boolean;
 };
 export const DEFAULT_LI_SETTINGS: LinkedInSettings = {
-  daily_limit: 30, window_start: 480, window_end: 990, min_gap: 8, max_gap: 22, weekdays_only: true, paused: false, next_send_at: null,
+  daily_limit: 30, window_start: 480, window_end: 990, min_gap: 8, max_gap: 22, weekdays_only: true, paused: false, next_send_at: null, days: null, followups_in_window: false,
 };
 export const MAX_DAILY_LIMIT = 80;
 
 export async function getLinkedInSettings(tenantId: string): Promise<LinkedInSettings> {
-  const { data } = await createAdminClient().from('linkedin_settings').select('daily_limit, window_start, window_end, min_gap, max_gap, weekdays_only, paused, next_send_at').eq('tenant_id', tenantId).maybeSingle();
+  const { data } = await createAdminClient().from('linkedin_settings').select('daily_limit, window_start, window_end, min_gap, max_gap, weekdays_only, paused, next_send_at, days, followups_in_window').eq('tenant_id', tenantId).maybeSingle();
   return { ...DEFAULT_LI_SETTINGS, ...(data ?? {}) };
 }
 
@@ -36,7 +41,7 @@ function zoned(y: number, mo: number, d: number, mins: number) {
   }
   return new Date(t);
 }
-const okDay = (s: LinkedInSettings, wd: number) => !s.weekdays_only || (wd >= 1 && wd <= 5);
+const okDay = (s: LinkedInSettings, wd: number) => (s.days?.length ? s.days.includes(wd) : !s.weekdays_only || (wd >= 1 && wd <= 5));
 
 export function inWindow(s: LinkedInSettings, now = new Date()) {
   const l = local(now);
@@ -95,7 +100,7 @@ export async function processLinkedInQueue(deadline: number) {
     res.tenants++;
     const s = await getLinkedInSettings(t);
     const now = new Date();
-    if (s.paused || !inWindow(s, now)) { res.waiting++; continue; }
+    if (s.paused || !inWindow(s, now) || (await getSendingSettings(t)).paused) { res.waiting++; continue; }
     const windowStart = zoned(local(now).y, local(now).mo, local(now).d, s.window_start);
     // Första utskicket för dagen: börja en slumpad stund efter att fönstret öppnat.
     if (!s.next_send_at || new Date(s.next_send_at) < windowStart) {

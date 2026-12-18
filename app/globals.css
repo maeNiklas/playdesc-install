@@ -827,3 +827,25 @@ a.dir-name:hover { color: var(--accent); }
 .nav-progress.loading { opacity: 1; animation: nav-progress 8s cubic-bezier(.1, .7, .2, 1) forwards; }
 .nav-progress.done { opacity: 0; width: 100%; transition: width .15s ease, opacity .3s ease .15s; }
 @keyframes nav-progress { 0% { width: 0; } 10% { width: 35%; } 40% { width: 65%; } 100% { width: 92%; } }
+
+/* Settings → Sending rules */
+.sr { display: grid; gap: 16px; }
+.sr-master { border-left: 4px solid #16a34a; }
+.sr-master.off { border-left-color: #f59e0b; background: #fffbeb; }
+.sr-switch { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; }
+.sr-switch input { width: 18px; height: 18px; }
+.sr-grid { display: grid; gap: 12px; }
+.sr-row { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; }
+.sr-k { font-weight: 600; font-size: 13.5px; }
+.sr-days { display: flex; gap: 6px; flex-wrap: wrap; }
+.sr-day input { position: absolute; opacity: 0; pointer-events: none; }
+.sr-day span { display: inline-block; min-width: 44px; text-align: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; cursor: pointer; user-select: none; }
+.sr-day input:checked + span { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+.sr-day input:focus-visible + span { outline: 2px solid #2563eb; outline-offset: 2px; }
+.sr-time input, .sr-num { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.sr-num { width: 80px; }
+.sr-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
+.sr-li { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; background: #0a66c2; color: #fff; font: 800 12px Arial, sans-serif; vertical-align: 2px; }
+.sr-tip { font-size: 12.5px; margin: 12px 0 0; }
+.sr-save { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; position: sticky; bottom: 0; padding: 12px 0; background: linear-gradient(transparent, var(--bg, #fff) 30%); }
+@media (max-width: 640px) { .sr-row { grid-template-columns: 1fr; gap: 6px; } }
