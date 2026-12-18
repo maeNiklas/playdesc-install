@@ -14,3 +14,21 @@ export async function loadConversation(slug: string, conversationId: string): Pr
     return { error: `Could not load the conversation from LinkedIn: ${String((e as any)?.message ?? e).slice(0, 200)}` };
   }
 }
+
+/** Skickar ett svar i en LinkedIn-konversation. */
+export async function sendReply(slug: string, conversationId: string, text: string): Promise<{ ok?: true; error?: string }> {
+  const ctx = await getTenantContext(slug);
+  const body = String(text ?? '').trim();
+  if (!body) return { error: 'Write a reply first.' };
+  if (body.length > 8000) return { error: 'The reply is too long (max 8,000 characters).' };
+  const li = await getLinkup(ctx.tenant.id);
+  if (!li?.accountId) return { error: 'LinkedIn is not connected. Connect it under Settings → Integrations.' };
+  try {
+    await li.replyInConversation(conversationId, body);
+    await li.ok();
+    return { ok: true };
+  } catch (e) {
+    await li.fail(e);
+    return { error: `LinkedIn did not accept the reply: ${String((e as any)?.message ?? e).slice(0, 200)}` };
+  }
+}

@@ -153,6 +153,10 @@ export function linkupClient(apiKey: string, accountId?: string | null) {
         fromMe: m.sender_info?.is_me === true,
       })).sort((a, b) => String(a.at).localeCompare(String(b.at)));
     },
+    /** Svarar i en befintlig konversation (1:1 eller grupp). */
+    async replyInConversation(conversationId: string, text: string) {
+      return action('/messages', 'send', { conversation_id: conversationId, message_text: text });
+    },
     async getCompany(companyUrl: string): Promise<LinkedInCompany> {
       const d = await action('/profiles', 'get_company', { company_url: companyUrl });
       return toCompany(d.company ?? d);

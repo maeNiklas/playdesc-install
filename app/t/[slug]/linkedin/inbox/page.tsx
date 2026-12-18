@@ -58,7 +58,7 @@ export default async function LinkedInInbox({ params, searchParams }: { params: 
   // Koppla konversationer till kontakter i playdesc (på namn) så att man kan hoppa till bolaget.
   const names = [...new Set(convs.map((c) => c.name))];
   const { data: known } = names.length
-    ? await db.from('contacts').select('id, full_name, company_id, companies(id, name)').eq('tenant_id', t).in('full_name', names).limit(500)
+    ? await db.from('contacts').select('id, full_name, company_id, companies(id, name, quarantined_at, quarantine_reason)').eq('tenant_id', t).in('full_name', names).limit(500)
     : { data: [] as any[] };
   const byName = new Map<string, any>();
   for (const k of known ?? []) if (!byName.has(k.full_name)) byName.set(k.full_name, k);
@@ -100,7 +100,8 @@ export default async function LinkedInInbox({ params, searchParams }: { params: 
               <div className="muted" style={{ padding: 16 }}>{f === 'accepted' ? 'No accepted connection requests yet. Requests you send from playdesc show up here once they are accepted.' : f === 'unread' ? 'No unread messages. 🎉' : 'Nothing here yet.'}</div>
             ) : items.map((it) => it.kind === 'msg' ? (
               <div key={`m-${it.c.id}`} className={`ib-row ${it.c.unread ? 'unread' : ''}`}>
-                <Thread slug={slug} id={it.c.id} name={it.c.name} headline={it.c.headline} profileUrl={it.c.profileUrl}>
+                <Thread slug={slug} id={it.c.id} name={it.c.name} headline={it.c.headline} profileUrl={it.c.profileUrl}
+                  warning={byName.get(it.c.name)?.companies?.quarantined_at ? `${byName.get(it.c.name).companies.name} is in quarantine${byName.get(it.c.name).companies.quarantine_reason ? ` – ${byName.get(it.c.name).companies.quarantine_reason}` : ''}.` : null}>
                   {it.c.picture ? <img className="ib-av" src={it.c.picture} alt="" /> : <span className="ib-av">{initials(it.c.name)}</span>}
                   <span className="ib-main">
                     <span className="ib-top"><b>{it.c.name}</b><span className="ib-kind msg">Message</span>{it.c.unread && <span className="ib-dot" aria-label="Unread" />}<span className="ib-time">{ago(it.at)}</span></span>
@@ -172,4 +173,9 @@ const IB_CSS = `
 .ib-bubble { max-width: 80%; padding: 9px 12px; border-radius: 14px; background: #f1f5f9; white-space: pre-wrap; font-size: 14px; line-height: 1.45; }
 .ib-msg.me .ib-bubble { background: #0a66c2; color: #fff; }
 .ib-meta { font-size: 11.5px; color: var(--muted); }
+.ib-reply { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.ib-reply textarea { width: 100%; resize: vertical; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.ib-reply textarea:focus { outline: 2px solid #0a66c2; outline-offset: -1px; }
+.ib-reply-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12px; flex-wrap: wrap; }
+.ib-warn { padding: 8px 10px; border-radius: 8px; background: #fee2e2; color: #991b1b; font-size: 13px; }
 `;
