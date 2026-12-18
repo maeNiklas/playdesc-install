@@ -817,3 +817,7 @@ a.dir-name:hover { color: var(--accent); }
 .li-seq li.off::before { background: var(--line); color: var(--muted); }
 .li-seq li b { font-size: 12px; color: #0a66c2; }
 .li-seq li.off b { color: var(--muted); }
+
+/* Varning: personen saknar e-postadress */
+.mail-warn { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #f59e0b; color: #92400e; font-size: 13px; }
+.mail-warn b { font-size: 13.5px; }

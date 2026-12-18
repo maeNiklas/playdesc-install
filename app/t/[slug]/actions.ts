@@ -84,12 +84,15 @@ export async function draftEmail(slug: string, companyId: string, opts: {
   if (!ai) return { error: 'No AI is connected. Connect ChatGPT or Claude under Settings.' };
   const db = createAdminClient();
   const { data: c } = await db.from('companies')
-    .select('name, domain, industry, country, description, contacts(id, full_name, title, email_language, email_sequence_steps), events(title, summary, type, occurred_at, status, contact_id)')
+    .select('name, domain, industry, country, description, contacts(id, full_name, title, email, email_language, email_sequence_steps), events(title, summary, type, occurred_at, status, contact_id)')
     .eq('tenant_id', ctx.tenant.id).eq('id', companyId).single();
   if (!c) return { error: 'Company not found.' };
   const contacts = (c.contacts ?? []) as any[];
   const contact = (opts.contactId ? contacts.find((p) => p.id === opts.contactId) : null) ?? null;
   if (opts.contactId && !contact) return { error: 'Contact not found.' };
+  // Inga mejl skrivs utan en mottagare med e-postadress.
+  if (!contact) return { error: 'Choose a person with an email address first – no email is written without a recipient.' };
+  if (!contact.email) return { error: `${contact.full_name} has no email address – add one (by hand or with Clay) before writing an email.` };
 
   const defaults = await getEmailDefaults(ctx.tenant.id);
   const language = cleanLanguage(opts.language) ?? contact?.email_language ?? defaults.language;

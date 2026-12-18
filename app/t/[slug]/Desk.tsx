@@ -401,8 +401,9 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
   const [copied, setCopied] = useState<number | null>(null);
   const contacts = c.contacts ?? [];
   const latestPersonal = g.all.find((e) => e.contact_id && contacts.some((p) => p.id === e.contact_id))?.contact_id;
-  const [contactId, setContactId] = useState<string>(latestPersonal ?? contacts[0]?.id ?? '');
+  const [contactId, setContactId] = useState<string>(latestPersonal ?? contacts.find((p) => p.email)?.id ?? contacts[0]?.id ?? '');
   const person = contacts.find((p) => p.id === contactId) ?? null;
+  const noEmail = !person?.email;
   const [lang, setLang] = useState('');
   const [steps, setSteps] = useState('');
   const [remember, setRemember] = useState(false);
@@ -482,6 +483,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
     router.refresh();
   }
   async function makeDraft(withChange = false) {
+    if (noEmail) return onError(person ? `${person.full_name} has no email address – add one before writing an email.` : 'Choose a person with an email address first.');
     if (withChange && !change.trim()) return onError('Write what should change first.');
     setDraftBusy(true); setSavedNote('');
     const res = await draftEmail(slug, c.id, {
@@ -529,8 +531,8 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
       <div className="seq-opts">
         <label>To
           <select value={contactId} onChange={(e) => { setContactId(e.target.value); setLang(''); setSteps(''); }}>
-            {contacts.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.title ? ` – ${p.title}` : ''}</option>)}
-            <option value="">No specific person</option>
+            {!contactId && <option value="">Choose a person…</option>}
+            {contacts.map((p) => <option key={p.id} value={p.id}>{p.email ? '' : '⚠ '}{p.full_name}{p.title ? ` – ${p.title}` : ''}{p.email ? '' : ' (no email)'}</option>)}
           </select>
         </label>
         <label>Language
@@ -554,8 +556,15 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Remember for {person.full_name}
         </label>
       )}
+      {noEmail && (
+        <div className="mail-warn" role="alert">
+          <b>⚠ {person ? `${person.full_name} has no email address` : 'Choose who the email is for'}</b>
+          <span>{person ? 'No email is written until the person has an email address. Add it by hand or find it with Clay:' : 'Emails are only written to a person with an email address.'}</span>
+          {person && <ContactEmailField slug={slug} contactId={person.id} email={null} clay={clayEnabled} lookupStatus={person.email_lookup_status} lookupAt={person.email_lookup_at} />}
+        </div>
+      )}
       <div className="acts">
-        <button className={drafts ? 'btn' : 'btn-primary'} onClick={() => makeDraft(false)} disabled={draftBusy}>{draftBusy ? (drafts ? 'Writing…' : 'Researching & writing…') : drafts ? 'Start over' : `Draft ${Number(steps || effSteps) > 1 ? 'sequence' : 'email'}`}</button>
+        <button className={drafts ? 'btn' : 'btn-primary'} onClick={() => makeDraft(false)} disabled={draftBusy || noEmail} title={noEmail ? 'Add an email address for the person first' : undefined}>{draftBusy ? (drafts ? 'Writing…' : 'Researching & writing…') : drafts ? 'Start over' : `Draft ${Number(steps || effSteps) > 1 ? 'sequence' : 'email'}`}</button>
         {drafts && <button className="btn" onClick={() => copy(drafts.map((e) => `--- Email ${e.step} (day ${e.send_after_days}) ---\n${asText(e)}`).join('\n\n'), -1)}>{copied === -1 ? 'Copied' : 'Copy all'}</button>}
         {drafts && <button className="btn" onClick={() => setDrafts(null)}>Close</button>}
       </div>
