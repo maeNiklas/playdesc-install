@@ -116,6 +116,12 @@ export function linkupClient(apiKey: string, accountId?: string | null) {
       const n = Number(d.total_available_results ?? d.total);
       return Number.isFinite(n) ? n : null;
     },
+    /** De senast tillagda 1:a gradens kontakterna (LinkedIn listar nyast först). */
+    async recentConnections(count = 40): Promise<{ name: string; title: string | null; profileUrl: string | null; picture: string | null }[]> {
+      const d = await action('/network', 'list_connections', { count });
+      const rows: any[] = d.connections ?? d.results ?? [];
+      return rows.map((r) => ({ name: str(r.name) ?? 'LinkedIn member', title: str(r.job_title) ?? str(r.headline), profileUrl: str(r.profile_url), picture: str(r.profile_picture) }));
+    },
     /** Skickar kontaktförfrågan, valfritt med en notering (max 300 tecken). */
     async invite(profileUrl: string, note?: string | null) {
       return action('/network', 'invite', { profile_url: profileUrl, message: note ? note.slice(0, 300) : undefined });

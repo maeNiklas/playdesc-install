@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { runCron } from '@/lib/cron-runs';
 import { processLinkedInQueue } from '@/lib/linkedin-queue';
+import { syncAllNewConnections } from '@/lib/linkedin-connections';
 
 export const maxDuration = 120;
 export const dynamic = 'force-dynamic';
@@ -10,6 +11,11 @@ export async function GET(req: Request) {
   if (!process.env.CRON_SECRET || req.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
-  const res = await runCron('linkedin-queue', () => processLinkedInQueue(Date.now() + 90_000));
+  const res = await runCron('linkedin-queue', async () => {
+    const queue = await processLinkedInQueue(Date.now() + 70_000);
+    // Nya kontakter / accepterade förfrågningar (högst var 15:e minut per kund).
+    const connections = await syncAllNewConnections(Date.now() + 30_000).catch((e) => ({ error: String(e?.message ?? e) }));
+    return { ...(queue as any), connections };
+  });
   return NextResponse.json(res);
 }

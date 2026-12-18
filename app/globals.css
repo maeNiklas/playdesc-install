@@ -821,3 +821,9 @@ a.dir-name:hover { color: var(--accent); }
 /* Varning: personen saknar e-postadress */
 .mail-warn { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #f59e0b; color: #92400e; font-size: 13px; }
 .mail-warn b { font-size: 13.5px; }
+
+/* Laddningsrad överst vid sidbyte */
+.nav-progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 9999; background: linear-gradient(90deg, #2563eb, #7c3aed); box-shadow: 0 0 8px rgba(37, 99, 235, .5); opacity: 0; pointer-events: none; }
+.nav-progress.loading { opacity: 1; animation: nav-progress 8s cubic-bezier(.1, .7, .2, 1) forwards; }
+.nav-progress.done { opacity: 0; width: 100%; transition: width .15s ease, opacity .3s ease .15s; }
+@keyframes nav-progress { 0% { width: 0; } 10% { width: 35%; } 40% { width: 65%; } 100% { width: 92%; } }
