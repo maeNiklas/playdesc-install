@@ -33,6 +33,27 @@ export async function saveContactEmail(slug: string, contactId: string, email: s
   return { ok: true, email: value || null };
 }
 
+/** Lägger till eller ändrar en kontakts LinkedIn-adress för hand (tom sträng tar bort den). */
+export async function saveContactLinkedIn(slug: string, contactId: string, url: string) {
+  const ctx = await getTenantContext(slug);
+  let value = url.trim();
+  if (value) {
+    if (!/^https?:\/\//i.test(value)) value = `https://${value.replace(/^\/+/, '')}`;
+    let u: URL;
+    try { u = new URL(value); } catch { return { error: 'That does not look like a valid LinkedIn address.' }; }
+    if (!/(^|\.)linkedin\.com$/i.test(u.hostname) || !/^\/(in|pub|sales\/lead|sales\/people)\//i.test(u.pathname)) {
+      return { error: 'Use a LinkedIn profile address, e.g. https://www.linkedin.com/in/name' };
+    }
+    value = `https://www.linkedin.com${u.pathname.replace(/\/+$/, '')}`;
+  }
+  const { data, error } = await ctx.supabase.from('contacts').update({ linkedin_url: value || null })
+    .eq('id', contactId).eq('tenant_id', ctx.tenant.id).select('id').maybeSingle();
+  if (error) return { error: error.message };
+  if (!data) return { error: 'Contact not found.' };
+  revalidatePath(`/t/${slug}`, 'layout');
+  return { ok: true, url: value || null };
+}
+
 /** Ber Clay hitta e-post eller LinkedIn-URL för personen. Svaret kommer direkt eller hämtas med checkWithClay. */
 export async function findWithClay(slug: string, contactId: string, kind: LookupKind) {
   const ctx = await getTenantContext(slug);

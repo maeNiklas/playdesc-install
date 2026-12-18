@@ -43,8 +43,8 @@ export function ContactEmailField({ slug, contactId, email, compact = false, cla
   if (!current) {
     return (
       <span className="email-missing" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="add-email" onClick={() => setEditing(true)}>+ Add email</button>
         <ClayFind slug={slug} contactId={contactId} kind="email" clay={clay} status={lookupStatus} at={lookupAt} onFound={onFound} />
+        <button type="button" className="email-pen show" aria-label="Add email manually" title="Add email manually" onClick={() => setEditing(true)}>✎</button>
       </span>
     );
   }

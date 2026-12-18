@@ -339,8 +339,9 @@ details.danger summary::-webkit-details-marker { display: none; }
 @keyframes clay-pulse { 50% { opacity: .35; } }
 .email-view { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .email-view a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.email-pen { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0 2px; opacity: 0; }
-.email-view:hover .email-pen, .email-pen:focus-visible { opacity: 1; }
+.email-pen { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 4px; border-radius: 5px; opacity: .55; transition: opacity .15s, background .15s, color .15s; }
+.email-view:hover .email-pen, .email-pen.show, .email-pen:focus-visible { opacity: 1; }
+.email-pen:hover { background: var(--accent-soft); color: var(--accent); opacity: 1; }
 .email-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; width: 100%; }
 .email-edit input { flex: 1 1 180px; min-width: 0; border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; background: var(--bg); color: var(--ink); font-size: 13px; }
 .email-edit .btn-primary { padding: 4px 10px; font-size: 12px; }
