@@ -10,6 +10,8 @@ export type LinkupAccount = { id: string; name: string; email: string | null };
 /** Personen bakom det anslutna LinkedIn-kontot (från LinkupAPI:s get_me). */
 export type LinkedInSelf = { name: string; headline: string | null; url: string | null; picture: string | null };
 export type LinkedInPerson = { name: string; title: string | null; location: string | null; linkedin_url: string | null };
+export type LinkedInConversation = { id: string; name: string; headline: string | null; profileUrl: string | null; picture: string | null; text: string; at: string | null; fromMe: boolean; unread: boolean };
+export type LinkedInMessage = { text: string; at: string | null; sender: string; fromMe: boolean };
 export type LinkedInCompany = { name: string | null; description: string | null; industry: string | null; employees: number | null; website: string | null; linkedin_url: string | null };
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -120,6 +122,36 @@ export function linkupClient(apiKey: string, accountId?: string | null) {
     },
     async sendMessage(profileUrl: string, text: string) {
       return action('/messages', 'send', { profile_url: profileUrl, message_text: text });
+    },
+    /** Konversationer i LinkedIn-inkorgen, nyast först. Läser bara – markerar inget som läst. */
+    async listInbox(p: { count?: number; cursor?: string | null; unreadOnly?: boolean } = {}): Promise<{ items: LinkedInConversation[]; nextCursor: string | null }> {
+      const d = await action('/messages', 'list_inbox', { count: p.count ?? 25, cursor: p.cursor ?? undefined, category: p.unreadOnly ? 'UNREAD' : undefined });
+      const rows: any[] = d.conversations ?? d.items ?? (Array.isArray(d) ? d : []);
+      return {
+        nextCursor: str(d.next_cursor),
+        items: rows.map((r) => ({
+          id: String(r.conversation_id ?? r.id ?? ''),
+          name: str(r.participant?.name) ?? 'LinkedIn member',
+          headline: str(r.participant?.headline),
+          profileUrl: str(r.participant?.profile_url),
+          picture: str(r.participant?.profile_picture),
+          text: str(r.last_message?.text) ?? '',
+          at: Number(r.last_message?.time) ? new Date(Number(r.last_message.time)).toISOString() : null,
+          fromMe: r.last_message?.sender?.is_me === true,
+          unread: Number(r.unread) > 0,
+        })).filter((c) => c.id),
+      };
+    },
+    /** Meddelandena i en konversation (äldst först). Markerar inte som läst på LinkedIn. */
+    async getConversation(conversationId: string, count = 40): Promise<LinkedInMessage[]> {
+      const d = await action('/messages', 'get_conversation', { conversation_id: conversationId, count });
+      const rows: any[] = d.messages ?? [];
+      return rows.map((m) => ({
+        text: str(m.text) ?? (m.has_attachments ? '📎 Attachment' : ''),
+        at: Number(m.timestamp) ? new Date(Number(m.timestamp)).toISOString() : null,
+        sender: str(m.sender) ?? [str(m.sender_info?.first_name), str(m.sender_info?.last_name)].filter(Boolean).join(' '),
+        fromMe: m.sender_info?.is_me === true,
+      })).sort((a, b) => String(a.at).localeCompare(String(b.at)));
     },
     async getCompany(companyUrl: string): Promise<LinkedInCompany> {
       const d = await action('/profiles', 'get_company', { company_url: companyUrl });
