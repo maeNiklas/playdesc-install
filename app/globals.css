@@ -375,7 +375,7 @@ pre.code { background: var(--panel); border: 1px solid var(--line); border-radiu
 .acts-list li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start; }
 .act-ico { width: 26px; height: 26px; border-radius: 50%; background: var(--hover); display: grid; place-items: center; font-size: 12px; color: var(--muted); }
 .act-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-.act-note { font-size: 12px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.act-note { font-size: 12px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* Ihopfällbar vänstermeny */
 .ws { justify-content: space-between; }
@@ -790,3 +790,30 @@ a.dir-name:hover { color: var(--accent); }
 .icp-pill { --fit: #64748b; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px 1px 2px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--fit); background: color-mix(in srgb, var(--fit) 12%, transparent); border: 1px solid color-mix(in srgb, var(--fit) 30%, transparent); }
 .icp-pill b { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--fit); color: #fff; font-size: 11px; }
 .icp-pill.none { color: var(--muted); background: none; border-style: dashed; padding: 1px 8px; font-weight: 500; }
+
+/* Lager (modal) för långa underlag */
+.layer-bg { position: fixed; inset: 0; z-index: 1000; background: rgba(15, 23, 42, .45); display: grid; place-items: center; padding: 24px; animation: layer-fade .15s ease-out; }
+.layer { width: min(820px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--bg, #fff); color: var(--ink); border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, .25); overflow: hidden; animation: layer-up .18s ease-out; }
+.layer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.layer-head h3 { margin: 0; font-size: 16px; }
+.layer-x { border: 0; background: var(--hover); width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-size: 14px; color: var(--ink); flex: none; }
+.layer-x:hover { background: var(--line); }
+.layer-body { padding: 16px 20px 22px; overflow: auto; }
+.layer .act-note.full { display: block; -webkit-line-clamp: unset; white-space: pre-wrap; overflow: visible; }
+@keyframes layer-fade { from { opacity: 0; } }
+@keyframes layer-up { from { transform: translateY(12px); opacity: 0; } }
+.pcb-summary { list-style: disc; margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.pcb-summary li { display: list-item; overflow: hidden; text-overflow: ellipsis; }
+.pcb-foot { margin-top: 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pcb-foot .pcb-meta { margin-top: 0; }
+.act-more { margin-top: 8px; }
+
+/* LinkedIn-sekvensen: vad som händer när man klickar */
+.li-seq { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 12.5px; counter-reset: s; }
+.li-seq li { position: relative; padding: 8px 12px 8px 36px; display: grid; gap: 1px; counter-increment: s; }
+.li-seq li + li { border-left: 1px dashed var(--line); }
+.li-seq li::before { content: counter(s); position: absolute; left: 10px; top: 9px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: #0a66c2; color: #fff; }
+.li-seq li.off { color: var(--muted); }
+.li-seq li.off::before { background: var(--line); color: var(--muted); }
+.li-seq li b { font-size: 12px; color: #0a66c2; }
+.li-seq li.off b { color: var(--muted); }

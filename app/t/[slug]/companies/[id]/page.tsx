@@ -176,7 +176,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
           {(activities?.length ?? 0) > 0 && (
             <div className="card">
               <h2>Activity from your systems ({activities!.length})</h2>
-              <ActivityList items={(activities ?? []).map((a: any) => ({ ...a, contact_name: a.contacts?.full_name ?? null }))} limit={50} />
+              <ActivityList items={(activities ?? []).map((a: any) => ({ ...a, contact_name: a.contacts?.full_name ?? null }))} limit={4} />
             </div>
           )}
 

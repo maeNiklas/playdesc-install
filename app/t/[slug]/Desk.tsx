@@ -753,7 +753,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
             {(c.activities?.length ?? 0) > 0 && (
               <section className="dz-card">
                 <div className="dcard-h"><span>Activity from your systems</span><span className="muted">{c.activities!.length}</span></div>
-                <ActivityList items={c.activities!} limit={5} />
+                <ActivityList items={c.activities!} limit={3} />
               </section>
             )}
             <section className="dz-card">

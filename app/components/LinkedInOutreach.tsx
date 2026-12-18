@@ -48,8 +48,13 @@ export function LinkedInOutreach({ slug, contactId, name, aiEnabled }: { slug: s
     setMessage((r as any).message ?? '');
   }
   async function start() {
-    const verb = connected ? (Number(delay) === 0 ? 'Send the message' : `Schedule the message in ${delay} day(s)`) : 'Send the connection request';
-    if (!window.confirm(`${verb} to ${name} on LinkedIn?`)) return;
+    const when = Number(delay) === 0 ? 'right after they accept' : `${delay} day${Number(delay) > 1 ? 's' : ''} after they accept`;
+    const text = connected
+      ? `${Number(delay) === 0 ? 'Send the message' : `Schedule the message in ${delay} day(s)`} to ${name} on LinkedIn?`
+      : message.trim()
+        ? `Start the LinkedIn sequence for ${name}?\n\n1. The connection request${note.trim() ? ' with your note' : ''} is sent now.\n2. Your message is sent automatically ${when}.\n\nIf they have not accepted within 30 days, nothing more is sent. You can cancel the message at any time under LinkedIn → Outreach.`
+        : `Send the connection request to ${name} on LinkedIn?\n\nNo message is scheduled – write one under “Message after they accept” if you want it sent automatically when they accept.`;
+    if (!window.confirm(text)) return;
     setBusy('start'); setMsg(null);
     const r = await startLinkedInOutreach(slug, contactId, { note: connected ? '' : note, message, delayDays: Number(delay) });
     setBusy('');
@@ -116,10 +121,16 @@ export function LinkedInOutreach({ slug, contactId, name, aiEnabled }: { slug: s
             <div className="acts">
               {aiEnabled && <button type="button" className="btn" disabled={!!busy} onClick={draft}>{busy === 'draft' ? 'Researching & writing…' : '✦ Write with AI'}</button>}
               <button type="button" className="btn-primary" disabled={!!busy || (connected === true && !message.trim())} onClick={start}>
-                {busy === 'start' ? 'Sending…' : connected === true ? (delay === '0' ? 'Send message' : 'Schedule message') : 'Send connection request'}
+                {busy === 'start' ? 'Sending…' : connected === true ? (delay === '0' ? 'Send message' : 'Schedule message') : message.trim() ? 'Send request + schedule message' : 'Send connection request'}
               </button>
             </div>
           </div>
+          {connected !== true && (
+            <ol className="li-seq" aria-label="What happens when you click">
+              <li className="on"><b>Now</b>Connection request{note.trim() ? ' with your note' : ''}</li>
+              <li className={message.trim() ? 'on' : 'off'}><b>{message.trim() ? (delay === '0' ? 'Right after they accept' : `${delay} day${Number(delay) > 1 ? 's' : ''} after they accept`) : 'No message'}</b>{message.trim() ? 'Your message is sent automatically' : 'Write a message above to send it automatically when they accept'}</li>
+            </ol>
+          )}
           {busy === 'draft' && <div className="muted" style={{ fontSize: 12 }}>Checking CRM, your mailbox, LinkedIn, the web and playdesc first (skipped if the research is less than 48 hours old) – this can take up to a minute.</div>}
           {research && message && <ResearchNote r={research} />}
           <div className="muted" style={{ fontSize: 11 }}>
