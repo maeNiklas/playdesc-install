@@ -1,8 +1,8 @@
 'use client';
 
-import { useActionState, useState, useTransition } from 'react';
+import { useActionState, useEffect, useState, useTransition } from 'react';
 import { billingUrl, friendlyError } from '@/lib/friendly-error';
-import { chooseLinkupAccount, connectIntegration, disconnectIntegration, setAiCredit, setCrmDeleteSync, setCrmSyncFrequency, syncCrmNow } from './actions';
+import { chooseLinkupAccount, connectIntegration, disconnectIntegration, listAiModels, setAiCredit, setAiModel, setCrmDeleteSync, setCrmSyncFrequency, syncCrmNow } from './actions';
 
 type Provider = 'hubspot' | 'attio' | 'openai' | 'anthropic' | 'linkupapi' | 'clay' | 'slack';
 export type IntegrationView = {
@@ -145,6 +145,7 @@ function Card({ slug, provider, row, blocked }: { slug: string; provider: Provid
       )}
 
       {connected && provider === 'linkupapi' && <LinkupAccount slug={slug} config={row!.config} />}
+      {connected && (provider === 'openai' || provider === 'anthropic') && <AiModel slug={slug} provider={provider} current={row!.config.model ?? info.model ?? ''} />}
       {connected && (provider === 'openai' || provider === 'anthropic') && <AiCredit slug={slug} provider={provider} config={row!.config} />}
 
       <div className="acts">
@@ -196,16 +197,55 @@ function Card({ slug, provider, row, blocked }: { slug: string; provider: Provid
             <label htmlFor="acc-linkupapi">Email of your LinkedIn account (optional)
               <input id="acc-linkupapi" name="account_id" placeholder="Leave empty to use the account with your login email" /></label>
           )}
-          {info.model && (
-            <label htmlFor={`m-${provider}`}>Model
-              <input id={`m-${provider}`} name="model" defaultValue={row?.config?.model ?? info.model} /></label>
+          {info.model && !connected && (
+            <label htmlFor={`m-${provider}`}>Model (you can change it from a list once connected)
+              <input id={`m-${provider}`} name="model" defaultValue={info.model} /></label>
           )}
+          {info.model && connected && <input type="hidden" name="model" value={row?.config?.model ?? info.model} />}
           <div><button className="btn-primary" disabled={pending}>{pending ? 'Testing connection…' : 'Test and save'}</button></div>
           <p className="muted" style={{ margin: 0, fontSize: 12 }}>The key is tested, encrypted and never shown again. Only the server can read it.</p>
         </form>
       )}
       {state?.ok && <div className="notice">{state.ok}</div>}
       {state?.error && <div className="notice err">{state.error}</div>}
+    </div>
+  );
+}
+
+/** Välj modell bland de som nyckeln har tillgång till – listan hämtas direkt från OpenAI/Anthropic. */
+function AiModel({ slug, provider, current }: { slug: string; provider: 'openai' | 'anthropic'; current: string }) {
+  const [models, setModels] = useState<{ id: string; created: number }[] | null>(null);
+  const [value, setValue] = useState(current);
+  const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
+  const [loading, startLoad] = useTransition();
+  const [saving, startSave] = useTransition();
+  const load = () => startLoad(async () => {
+    const r = await listAiModels(slug, provider);
+    if (r.error) setMsg({ error: r.error }); else { setModels(r.models ?? []); setMsg(null); }
+  });
+  useEffect(() => { setValue(current); }, [current]);
+  useEffect(load, [slug, provider]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = models && !models.some((m) => m.id === current) ? [{ id: current, created: 0 }, ...models] : models;
+  const fmt = (t: number) => (t ? new Date(t * 1000).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : '');
+  return (
+    <div className="ai-credit">
+      <label htmlFor={`model-${provider}`}>Model</label>
+      <div className="ai-credit-row">
+        <select id={`model-${provider}`} value={value} onChange={(e) => { setValue(e.target.value); setMsg(null); }} disabled={!list || saving} style={{ minWidth: 240 }}>
+          {!list && <option value={current}>{loading ? 'Loading models…' : current}</option>}
+          {list?.map((m) => <option key={m.id} value={m.id}>{m.id}{m.id === current ? ' (in use)' : ''}{m.created ? ` · ${fmt(m.created)}` : ''}</option>)}
+        </select>
+        <button className="btn-primary" disabled={saving || !list || value === current} onClick={() => startSave(async () => setMsg(await setAiModel(slug, provider, value)))}>
+          {saving ? 'Testing…' : 'Use this model'}
+        </button>
+        <button className="btn" onClick={load} disabled={loading}>{loading ? 'Loading…' : '↻ Refresh list'}</button>
+      </div>
+      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+        {list ? `${list.length} models your key can use, fetched from ${provider === 'openai' ? 'OpenAI' : 'Anthropic'}, newest first.` : 'Fetching the models your key can use…'}
+        {' '}The new model is tested with a short call before it is saved.
+      </p>
+      {msg?.error && <p className="err-text" style={{ margin: 0, fontSize: 12 }}>{msg.error}</p>}
+      {msg?.ok && <p className="muted" style={{ margin: 0, fontSize: 12 }}>✓ {msg.ok}</p>}
     </div>
   );
 }

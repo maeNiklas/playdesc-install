@@ -543,3 +543,52 @@ export async function saveSendingRules(slug: string, _prev: { ok?: string; error
   revalidatePath(`/t/${slug}`, 'layout');
   return { ok: 'Sending rules saved – they apply from the next send.' };
 }
+
+/** Hämtar de modeller den kopplade nyckeln har tillgång till, direkt från OpenAI/Anthropic. Bara textmodeller som kan skriva svar. */
+export async function listAiModels(slug: string, provider: 'openai' | 'anthropic'): Promise<{ models?: { id: string; created: number }[]; current?: string; error?: string }> {
+  const ctx = await guard(slug);
+  if (provider !== 'openai' && provider !== 'anthropic') return { error: 'Unknown provider.' };
+  const row = await getIntegrationWithSecret(ctx.tenant.id, { provider });
+  if (!row) return { error: 'Connect the AI first.' };
+  try {
+    const r = provider === 'openai'
+      ? await fetch('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${row.secret}` }, cache: 'no-store' })
+      : await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': row.secret, 'anthropic-version': '2023-06-01' }, cache: 'no-store' });
+    if (!r.ok) return { error: `${provider === 'openai' ? 'OpenAI' : 'Anthropic'} answered ${r.status}: ${(await r.text()).slice(0, 200)}` };
+    const d = await r.json();
+    const all: { id: string; created: number }[] = (d.data ?? []).map((m: any) => ({
+      id: String(m.id), created: Number(m.created ?? (m.created_at ? Date.parse(m.created_at) / 1000 : 0)),
+    }));
+    // OpenAI listar även bild-, ljud-, embeddings- och moderationsmodeller – visa bara de som kan skriva text.
+    const skip = /embedding|whisper|tts|dall-e|image|audio|realtime|transcribe|moderation|search|computer-use|davinci|babbage|codex|instruct|sora|-diarize/i;
+    const models = provider === 'openai' ? all.filter((m) => /^(gpt-|o\d|chatgpt-)/i.test(m.id) && !skip.test(m.id)) : all;
+    models.sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
+    return { models, current: row.config.model || DEFAULT_MODELS[provider] };
+  } catch (e: any) {
+    return { error: String(e?.message ?? e).slice(0, 200) };
+  }
+}
+
+/** Byter modell för den kopplade AI-nyckeln. Modellen testas med ett kort anrop innan den sparas. */
+export async function setAiModel(slug: string, provider: 'openai' | 'anthropic', model: string): Promise<{ ok?: string; error?: string }> {
+  const ctx = await guard(slug);
+  if (provider !== 'openai' && provider !== 'anthropic') return { error: 'Unknown provider.' };
+  const m = model.trim();
+  if (!/^[\w.:\-\/]{2,100}$/.test(m)) return { error: 'Choose a model from the list.' };
+  const row = await getIntegrationWithSecret(ctx.tenant.id, { provider });
+  if (!row) return { error: 'Connect the AI first.' };
+  try {
+    const ai = aiClientFor(provider, row.secret, m);
+    await ai.complete('Reply only: ok', 16);
+    const used = ai.usedModel?.() ?? m;
+    if (used !== m) return { error: `${m} could not be used with this key – kept ${row.config.model || DEFAULT_MODELS[provider]}.` };
+  } catch (e: any) {
+    return { error: `${m} did not answer: ${String(e?.message ?? e).slice(0, 200)}` };
+  }
+  const { error } = await createAdminClient().from('tenant_integrations')
+    .update({ config: { ...row.config, model: m, account: m }, last_error: null, updated_at: new Date().toISOString() })
+    .eq('tenant_id', ctx.tenant.id).eq('provider', provider);
+  if (error) return { error: error.message };
+  revalidatePath(`/t/${slug}/settings`);
+  return { ok: `Now using ${m}.` };
+}
