@@ -1,88 +1,196 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useCallback, useEffect, useState, useTransition, type ReactNode } from 'react';
+import { Layer } from '../../../components/Layer';
 import type { QueueItem } from '@/lib/outreach-queue';
-import { launchOutreach, prepareOutreach, skipPerson, type Prepared } from './actions';
+import { launchOutreach, prepareOutreach, queueDetails, skipPerson, type Prepared, type QueueDetails } from './actions';
 
 type Mailbox = { id: string; address: string; isDefault: boolean };
+type Tab = 'person' | 'company' | 'signal';
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toUpperCase();
 function ago(iso: string) {
   const d = Math.round((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} d ago` : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** En person i taget: välj att gå vidare utan åtgärd, synka och skapa outreach, eller hoppa över. */
 export function QueueList({ slug, items, companies, sort, mode, aiEnabled, mailboxes }: {
   slug: string; items: QueueItem[]; companies: number; sort: 'hot' | 'latest'; mode: 'sequence' | 'separate'; aiEnabled: boolean; mailboxes: Mailbox[];
 }) {
-  const [gone, setGone] = useState<Record<string, string>>({});
-  const [open, setOpen] = useState<string | null>(null);
-  const left = items.filter((i) => !gone[i.contactId]).length;
-  return (
-    <>
-      <div className="muted" style={{ fontSize: 12.5, margin: '0 0 8px' }}>{left} {left === 1 ? 'person' : 'people'} at {companies} compan{companies === 1 ? 'y' : 'ies'} with active signals · sorted by {sort === 'hot' ? 'how hot the signals are' : 'the latest signal'}</div>
-      <div className="oq-list">
-        {items.map((it, i) => gone[it.contactId]
-          ? <div key={it.contactId} className="oq-row oq-gone"><span className="muted">{gone[it.contactId]}</span></div>
-          : <Row key={it.contactId} rank={i + 1} slug={slug} it={it} mode={mode} aiEnabled={aiEnabled} mailboxes={mailboxes}
-              open={open === it.contactId} onToggle={() => setOpen(open === it.contactId ? null : it.contactId)}
-              onDone={(msg) => { setGone((g) => ({ ...g, [it.contactId]: msg })); setOpen(null); }} />)}
-      </div>
-    </>
-  );
-}
-
-function Row({ rank, slug, it, mode, aiEnabled, mailboxes, open, onToggle, onDone }: {
-  rank: number; slug: string; it: QueueItem; mode: 'sequence' | 'separate'; aiEnabled: boolean; mailboxes: Mailbox[];
-  open: boolean; onToggle: () => void; onDone: (msg: string) => void;
-}) {
-  const [prep, setPrep] = useState<Prepared | null>(null);
+  const [list, setList] = useState(items);
+  const [idx, setIdx] = useState(0);
+  const [prep, setPrep] = useState<Record<string, Prepared>>({});
+  const [flash, setFlash] = useState<string | null>(null);
+  const [info, setInfo] = useState<Tab | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [syncing, startSync] = useTransition();
+  const it = list[Math.min(idx, list.length - 1)];
+  const go = useCallback((d: number) => { setErr(null); setFlash(null); setIdx((i) => Math.max(0, Math.min(list.length - 1, i + d))); }, [list.length]);
+
+  // ← → bläddrar (inte när man skriver i ett fält eller har lagret öppet).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (info || /input|textarea|select/i.test(t.tagName) || t.isContentEditable) return;
+      if (e.key === 'ArrowRight') go(1);
+      if (e.key === 'ArrowLeft') go(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [go, info]);
+
+  const remove = (msg: string) => {
+    setList((l) => l.filter((x) => x.contactId !== it.contactId));
+    setIdx((i) => Math.min(i, list.length - 2));
+    setFlash(msg); setErr(null);
+  };
   const sync = () => {
-    if (!open) onToggle();
-    setErr(null);
+    setErr(null); setFlash(null);
     startSync(async () => {
       const r = await prepareOutreach(slug, it.contactId);
-      if ('error' in r) setErr(r.error); else setPrep(r);
+      if ('error' in r) setErr(r.error); else setPrep((m) => ({ ...m, [it.contactId]: r }));
     });
   };
   const skip = async () => {
-    if (!window.confirm(`Skip ${it.name} for 30 days?`)) return;
+    if (!window.confirm(`Skip ${it.name} for 30 days? They leave the queue and come back after that.`)) return;
     const r = await skipPerson(slug, it.contactId);
-    if (r.error) setErr(r.error); else onDone(`${it.name} skipped for 30 days.`);
+    if (r.error) setErr(r.error); else remove(`${it.name} skipped for 30 days.`);
   };
+
+  if (!it) return <div className="card oq-empty"><b>All done 🎉</b><p className="muted">{flash ?? 'Nobody left in the queue.'}</p></div>;
+  const p = prep[it.contactId];
+  const next = list[idx + 1];
   return (
-    <div className={`oq-row ${open ? 'open' : ''}`}>
-      <div className="oq-main">
-        <span className="oq-rank">{rank}</span>
-        <span className="oq-av">{initials(it.name)}</span>
-        <div className="oq-who">
-          <div className="oq-name"><b>{it.name}</b>{it.title && <span className="muted"> · {it.title}</span>}</div>
-          <div className="oq-co"><Link href={`/t/${slug}/companies/${it.companyId}`}>{it.company}</Link>{it.fitGrade && <span className="oq-grade">ICP {it.fitGrade}</span>}
-            <span className={`oq-ch ${it.email ? '' : 'off'}`} title={it.email ? 'Has an email address' : 'No email address'}>✉</span>
-            <span className={`oq-ch li ${it.linkedin ? '' : 'off'}`} title={it.linkedin ? 'Has a LinkedIn profile' : 'No LinkedIn profile'}>in</span>
+    <div className="oq-focus">
+      <div className="oq-nav">
+        <button className="btn" onClick={() => go(-1)} disabled={idx === 0} aria-label="Previous person">←</button>
+        <span className="oq-count"><b>{idx + 1}</b> of {list.length}</span>
+        <button className="btn" onClick={() => go(1)} disabled={idx >= list.length - 1} aria-label="Next person">→</button>
+        <span className="muted oq-navhint">{companies} companies with active signals · {sort === 'hot' ? 'hottest first' : 'latest first'} · use ← → to browse</span>
+      </div>
+      {flash && <div className="notice" style={{ margin: 0 }}>{flash}</div>}
+
+      <div className="oq-card" key={it.contactId}>
+        <div className="oq-top">
+          <span className="oq-av big">{initials(it.name)}</span>
+          <div style={{ minWidth: 0 }}>
+            <h2 className="oq-person">{it.name}</h2>
+            <div className="muted oq-sub">{it.title ?? 'Title unknown'} · <b style={{ color: 'inherit' }}>{it.company}</b>{it.fitGrade && <span className="oq-grade">ICP {it.fitGrade}</span>}</div>
+            <div className="oq-chans">
+              <span className={`oq-ch ${it.email ? '' : 'off'}`}>✉</span><span className="muted">{it.email ? 'Email' : 'No email'}</span>
+              <span className={`oq-ch li ${it.linkedin ? '' : 'off'}`}>in</span><span className="muted">{it.linkedin ? 'LinkedIn' : 'No LinkedIn'}</span>
+            </div>
           </div>
         </div>
-        <div className="oq-why">
-          <span className={`oq-tag ${it.personal ? 'p' : ''}`}>{it.personal ? 'About them' : 'Company'}</span>
-          <span className="oq-why-t" title={it.why}>{it.why}</span>
-          <span className="muted oq-when">{ago(it.whyAt)}{it.more > 0 ? ` · +${it.more} more` : ''}</span>
+
+        <div className="oq-whybox">
+          <div className="oq-whylabel"><span className={`oq-tag ${it.personal ? 'p' : ''}`}>{it.personal ? 'About them' : 'About the company'}</span><span className="muted">{ago(it.whyAt)}{it.more > 0 ? ` · ${it.more} more signal${it.more > 1 ? 's' : ''}` : ''}</span></div>
+          <div className="oq-whytext">{it.why}</div>
         </div>
-        <div className="oq-acts">
-          <button className="btn-primary" onClick={sync} disabled={syncing || !aiEnabled} title={aiEnabled ? 'Fetch the background and suggest messages' : 'Connect an AI under Settings first'}>{syncing ? 'Syncing…' : prep ? '↻ Sync' : '⟳ Sync'}</button>
-          {prep && <button className="btn" onClick={onToggle}>{open ? 'Hide' : 'Show'}</button>}
-          <button className="btn oq-skip" onClick={skip} title="Skip for 30 days">✕</button>
+
+        <div className="oq-links">
+          <button className="oq-link" onClick={() => setInfo('person')}>👤 Person</button>
+          <button className="oq-link" onClick={() => setInfo('company')}>🏢 Company</button>
+          <button className="oq-link" onClick={() => setInfo('signal')}>⚡ Signals</button>
+          <span className="muted" style={{ fontSize: 12 }}>full information</span>
         </div>
+
+        {!p && (
+          <div className="oq-choices">
+            <button className="btn-primary oq-big" onClick={sync} disabled={syncing || !aiEnabled} title={aiEnabled ? '' : 'Connect an AI under Settings first'}>
+              {syncing ? 'Syncing and writing…' : '⟳ Sync & create outreach'}
+            </button>
+            <button className="btn oq-big" onClick={() => go(1)} disabled={syncing || idx >= list.length - 1}>Leave for now · next →</button>
+            <button className="btn oq-quiet" onClick={skip} disabled={syncing}>Skip 30 days</button>
+          </div>
+        )}
+        {syncing && <div className="muted" style={{ fontSize: 13 }}>Checking CRM, your mailbox, LinkedIn, the web and playdesc (reused if less than 48 hours old), then writing the messages – this can take up to a minute.</div>}
+        {err && <div className="notice err" style={{ margin: 0 }}>{err}</div>}
+        {p && !syncing && (
+          <>
+            <Composer slug={slug} it={it} prep={p} mode={mode} mailboxes={mailboxes} onDone={(m) => remove(m)} />
+            <div className="oq-after">
+              <button className="btn" onClick={sync}>↻ Sync again</button>
+              <button className="btn" onClick={() => go(1)} disabled={idx >= list.length - 1}>Leave for now · next →</button>
+              <button className="btn oq-quiet" onClick={skip}>Skip 30 days</button>
+            </div>
+          </>
+        )}
       </div>
-      {open && (
-        <div className="oq-detail">
-          {syncing && <div className="muted" style={{ fontSize: 13 }}>Checking CRM, your mailbox, LinkedIn, the web and playdesc (reused if less than 48 hours old), then writing the messages – this can take up to a minute.</div>}
-          {err && <div className="notice err" style={{ margin: 0 }}>{err}</div>}
-          {prep && !syncing && <Composer slug={slug} it={it} prep={prep} mode={mode} mailboxes={mailboxes} onDone={onDone} />}
+      {next && <div className="muted oq-upnext">Up next: <b>{next.name}</b> · {next.company}</div>}
+      {info && <Info slug={slug} it={it} tab={info} setTab={setInfo} onClose={() => setInfo(null)} />}
+    </div>
+  );
+}
+
+/** Lagret med allt om personen, företaget och signalerna. */
+function Info({ slug, it, tab, setTab, onClose }: { slug: string; it: QueueItem; tab: Tab; setTab: (t: Tab) => void; onClose: () => void }) {
+  const [d, setD] = useState<QueueDetails | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { queueDetails(slug, it.contactId).then((r) => ('error' in r ? setErr(r.error) : setD(r))); }, [slug, it.contactId]);
+  const close = useCallback(onClose, [onClose]);
+  const row = (k: string, v: ReactNode) => v ? <><dt>{k}</dt><dd>{v}</dd></> : null;
+  return (
+    <Layer title={`${it.name} · ${it.company}`} subtitle={it.title ?? undefined} onClose={close}>
+      <div className="oq-tabs" role="tablist">
+        {(['person', 'company', 'signal'] as Tab[]).map((t) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'person' ? '👤 Person' : t === 'company' ? '🏢 Company' : '⚡ Signals'}</button>)}
+      </div>
+      {err && <div className="notice err">{err}</div>}
+      {!d && !err && <div className="muted">Loading…</div>}
+      {d && tab === 'person' && (
+        <div className="oq-info">
+          <dl className="fields">
+            {row('Name', d.person.name)}{row('Title', d.person.title)}
+            {row('Email', d.person.email ? <a href={`mailto:${d.person.email}`}>{d.person.email}</a> : <span className="muted">–</span>)}
+            {row('Phone', d.person.phone)}
+            {row('LinkedIn', d.person.linkedin ? <a href={d.person.linkedin} target="_blank" rel="noreferrer">Open profile ↗</a> : <span className="muted">–</span>)}
+            {row('Language', d.person.language)}
+          </dl>
+          <h4>Earlier contact</h4>
+          {d.history.length ? <ul className="oq-hist">{d.history.map((h, i) => <li key={i}><b>{h.kind}</b> {h.text} <span className="muted">· {ago(h.at)}</span></li>)}</ul> : <p className="muted">No emails or LinkedIn outreach from playdesc yet.</p>}
+          <p><Link href={`/t/${slug}/contacts?q=${encodeURIComponent(d.person.name)}`}>Open in Contacts →</Link></p>
         </div>
       )}
-    </div>
+      {d && tab === 'company' && (
+        <div className="oq-info">
+          {d.company.quarantine && <div className="notice err">⛔ In quarantine: {d.company.quarantine}</div>}
+          <dl className="fields">
+            {row('Company', d.company.name)}
+            {row('Website', d.company.domain ? <a href={`https://${d.company.domain}`} target="_blank" rel="noreferrer">{d.company.domain} ↗</a> : null)}
+            {row('Industry', d.company.industry)}{row('Employees', d.company.employees)}{row('Country', d.company.country)}
+            {row('ICP fit', d.company.fitGrade ? `${d.company.fitGrade}${d.company.fitSummary ? ` – ${d.company.fitSummary}` : ''}` : d.company.fitSummary)}
+            {row('CRM', d.company.crmUrl ? <a href={d.company.crmUrl} target="_blank" rel="noreferrer">Open in CRM ↗</a> : null)}
+          </dl>
+          {d.company.description && <p style={{ fontSize: 13.5 }}>{d.company.description}</p>}
+          {d.brief && (
+            <div className={`oq-research ${d.brief.verdict}`}>
+              <b>Research ({ago(d.brief.at)}):</b> {d.brief.headline}
+              {d.brief.mustKnow.length > 0 && <ul>{d.brief.mustKnow.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+              {d.brief.watchOut.length > 0 && <><b>Watch out</b><ul>{d.brief.watchOut.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
+              {d.brief.openers.length > 0 && <><b>Openers</b><ul>{d.brief.openers.map((x, i) => <li key={i}>{x}</li>)}</ul></>}
+            </div>
+          )}
+          <p><Link href={`/t/${slug}/companies/${d.company.id}`}>Open the company page →</Link></p>
+        </div>
+      )}
+      {d && tab === 'signal' && (
+        <div className="oq-info">
+          {d.signals.length ? d.signals.map((s) => (
+            <div key={s.id} className={`oq-sig ${s.id === it.whyId ? 'main' : ''}`}>
+              <div className="oq-sig-h">
+                {s.id === it.whyId && <span className="oq-tag p">Reason in the queue</span>}
+                {s.aboutPerson && <span className="oq-tag">About {it.name.split(' ')[0]}</span>}
+                <span className="muted">{ago(s.at)} · {s.type.replace(/_/g, ' ')} · {s.source}{s.status !== 'new' && s.status !== 'seen' ? ` · ${s.status}` : ''}</span>
+              </div>
+              <b>{s.title}</b>
+              {s.summary && <p>{s.summary}</p>}
+              {s.url && <a href={s.url} target="_blank" rel="noreferrer">Source ↗</a>}
+            </div>
+          )) : <p className="muted">No signals.</p>}
+        </div>
+      )}
+    </Layer>
   );
 }
 

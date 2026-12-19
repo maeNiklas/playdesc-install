@@ -11,7 +11,7 @@ export type QueueItem = {
   contactId: string; companyId: string;
   name: string; title: string | null; company: string; domain: string | null;
   email: boolean; linkedin: boolean;
-  why: string; whyAt: string; personal: boolean; more: number;
+  why: string; whyId: string; whyAt: string; personal: boolean; more: number;
   fitGrade: string | null; score: number;
 };
 
@@ -66,7 +66,7 @@ export async function loadQueue(tenantId: string, sort: QueueSort, limit = 150):
       items.push({
         contactId: p.id, companyId: c.id, name: p.full_name, title: p.title, company: c.name, domain: c.domain,
         email: Boolean(p.email), linkedin: Boolean(p.linkedin_url),
-        why: short(top.title), whyAt: top.occurred_at, personal: Boolean(own), more: evs.length - 1,
+        why: short(top.title), whyId: top.id, whyAt: top.occurred_at, personal: Boolean(own), more: evs.length - 1,
         fitGrade: c.fit_grade ?? null,
         // En signal om just personen väger tyngre än en om bolaget.
         score: Math.round(score * (own ? 1.3 : 1)),

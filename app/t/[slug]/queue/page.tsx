@@ -23,11 +23,11 @@ export default async function OutreachQueue({ params, searchParams }: { params: 
       <div className="main">
         <div className="topbar"><div className="crumb"><span className="av" style={{ background: '#db2777' }}>Q</span>{ctx.tenant.name} · Outreach queue</div></div>
         <div className="page"><div className="page-inner wide">
-          <div className="oq-head">
+          <div className="oq-head center">
             <div>
               <h1 style={{ margin: 0, fontSize: 22 }}>Who to reach out to</h1>
               <p className="muted" style={{ margin: '4px 0 0', fontSize: 13.5 }}>
-                One person per row, with the reason in one line. Click <b>Sync</b> to fetch the background and get a suggested message.{' '}
+                One person at a time. Leave them and go to the next, or <b>sync</b> to fetch the background and get suggested messages.{' '}
                 {rules.queue.mode === 'sequence'
                   ? <>Email and LinkedIn go out as one sequence – LinkedIn {rules.queue.linkedinAfterDays} day{rules.queue.linkedinAfterDays === 1 ? '' : 's'} after the email.</>
                   : <>Email and LinkedIn are sent separately.</>}

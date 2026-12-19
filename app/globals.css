@@ -901,3 +901,40 @@ a.dir-name:hover { color: var(--accent); }
 .oq-skel i { display: block; height: 10px; border-radius: 5px; background: #f3f4f6; margin: 6px 0; width: 60%; }
 .oq-skel i + i { width: 35%; }
 @media (max-width: 900px) { .oq-main { grid-template-columns: 38px 1fr; } .oq-rank { display: none; } .oq-why, .oq-acts { grid-column: 1 / -1; } .oq-drafts.two { grid-template-columns: 1fr; } }
+
+/* Outreach queue – en person i taget */
+.oq-focus { width: 100%; max-width: 820px; margin: 0 auto; display: grid; gap: 12px; }
+.oq-head.center { max-width: 820px; margin: 0 auto 16px; width: 100%; }
+.oq-nav { display: flex; align-items: center; gap: 8px; }
+.oq-count { font-size: 14px; min-width: 70px; text-align: center; }
+.oq-navhint { font-size: 12px; margin-left: auto; }
+.oq-card { width: 100%; box-sizing: border-box; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; display: grid; gap: 18px; box-shadow: 0 6px 24px rgba(17,24,39,.06); }
+.oq-top { display: flex; gap: 16px; align-items: center; }
+.oq-av.big { width: 60px; height: 60px; font-size: 20px; flex: none; }
+.oq-person { margin: 0; font-size: 22px; }
+.oq-sub { font-size: 14px; margin-top: 2px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.oq-chans { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; }
+.oq-chans .muted { margin-right: 6px; }
+.oq-whybox { background: linear-gradient(135deg, #fdf2f8, #f5f3ff); border-radius: 12px; padding: 14px 16px; display: grid; gap: 6px; }
+.oq-whylabel { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.oq-whytext { font-size: 16px; font-weight: 600; line-height: 1.4; }
+.oq-links { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.oq-link { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.oq-link:hover { border-color: #db2777; color: #be185d; }
+.oq-choices { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.oq-big { padding: 11px 18px; font-size: 14.5px; }
+.oq-quiet { margin-left: auto; color: #6b7280; }
+.oq-after { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
+.oq-upnext { font-size: 12.5px; text-align: center; }
+.oq-empty { text-align: center; padding: 40px; max-width: 520px; margin: 0 auto; }
+.oq-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.oq-tabs button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.oq-tabs button.on { background: #111827; color: #fff; border-color: #111827; }
+.oq-info { display: grid; gap: 10px; font-size: 13.5px; }
+.oq-info h4 { margin: 8px 0 0; }
+.oq-hist { margin: 0; padding-left: 18px; }
+.oq-sig { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+.oq-sig.main { border-color: #db2777; background: #fdf2f8; }
+.oq-sig p { margin: 0; color: #374151; }
+.oq-sig-h { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+@media (max-width: 640px) { .oq-card { padding: 16px; } .oq-quiet { margin-left: 0; } .oq-navhint { display: none; } }

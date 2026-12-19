@@ -162,3 +162,41 @@ export async function skipPerson(slug: string, contactId: string, days = 30): Pr
   revalidatePath(`/t/${slug}/queue`);
   return { ok: true };
 }
+
+export type QueueDetails = {
+  person: { name: string; title: string | null; email: string | null; phone: string | null; linkedin: string | null; language: string | null };
+  company: { id: string; name: string; domain: string | null; industry: string | null; employees: number | null; country: string | null; description: string | null;
+    fitGrade: string | null; fitSummary: string | null; crmUrl: string | null; quarantine: string | null };
+  signals: { id: string; title: string; summary: string | null; url: string | null; type: string; source: string; at: string; aboutPerson: boolean; status: string }[];
+  brief: { headline: string; verdict: string; at: string; mustKnow: string[]; openers: string[]; watchOut: string[] } | null;
+  history: { kind: string; text: string; at: string }[];
+};
+
+/** Fullständig information om personen, företaget och signalerna – visas i ett lager i kön. */
+export async function queueDetails(slug: string, contactId: string): Promise<QueueDetails | { error: string }> {
+  const ctx = await getTenantContext(slug);
+  const db = createAdminClient();
+  const { data: p } = await db.from('contacts').select('id, full_name, title, email, phone, linkedin_url, email_language, company_id')
+    .eq('tenant_id', ctx.tenant.id).eq('id', contactId).maybeSingle();
+  if (!p) return { error: 'Contact not found.' };
+  const [{ data: c }, { data: evs }, { data: brief }, { data: sends }, { data: li }] = await Promise.all([
+    db.from('companies').select('id, name, domain, industry, employees, country, description, fit_grade, fit_summary, crm_url, quarantined_at, quarantine_reason').eq('tenant_id', ctx.tenant.id).eq('id', p.company_id).maybeSingle(),
+    db.from('events').select('id, title, summary, url, type, source, occurred_at, contact_id, status').eq('tenant_id', ctx.tenant.id).eq('company_id', p.company_id).order('occurred_at', { ascending: false }).limit(20),
+    db.from('company_briefs').select('verdict, content, created_at').eq('tenant_id', ctx.tenant.id).eq('company_id', p.company_id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+    db.from('email_sends').select('subject, sent_at').eq('tenant_id', ctx.tenant.id).eq('contact_id', p.id).order('sent_at', { ascending: false }).limit(5),
+    db.from('linkedin_outreach').select('status, created_at').eq('tenant_id', ctx.tenant.id).eq('contact_id', p.id).order('created_at', { ascending: false }).limit(5),
+  ]);
+  const b = brief?.content as any;
+  return {
+    person: { name: p.full_name, title: p.title, email: p.email, phone: p.phone, linkedin: p.linkedin_url, language: p.email_language },
+    company: { id: p.company_id, name: c?.name ?? '', domain: c?.domain ?? null, industry: c?.industry ?? null, employees: c?.employees ?? null, country: c?.country ?? null,
+      description: c?.description ?? null, fitGrade: c?.fit_grade ?? null, fitSummary: c?.fit_summary ?? null, crmUrl: c?.crm_url ?? null,
+      quarantine: c?.quarantined_at ? (c.quarantine_reason || 'In quarantine') : null },
+    signals: (evs ?? []).map((e) => ({ id: e.id, title: e.title, summary: e.summary, url: e.url, type: e.type, source: e.source, at: e.occurred_at, aboutPerson: e.contact_id === p.id, status: e.status })),
+    brief: brief ? { headline: b?.headline ?? '', verdict: brief.verdict, at: brief.created_at, mustKnow: (b?.must_know ?? []).slice(0, 6), openers: (b?.openers ?? []).slice(0, 3), watchOut: (b?.watch_out ?? []).slice(0, 4) } : null,
+    history: [
+      ...(sends ?? []).map((s) => ({ kind: 'Email sent', text: s.subject ?? '', at: s.sent_at })),
+      ...(li ?? []).map((o) => ({ kind: 'LinkedIn', text: String(o.status).replace(/_/g, ' '), at: o.created_at })),
+    ].sort((x, y) => y.at.localeCompare(x.at)),
+  };
+}
