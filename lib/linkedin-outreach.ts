@@ -5,7 +5,7 @@ import { getLinkup } from './linkup';
 import { createAdminClient } from './supabase/admin';
 import { linkedInSendTime } from './work-hours';
 import { getLinkedInSettings, inWindow } from './linkedin-queue';
-import { getSendingSettings } from './sending-settings';
+import { emailSentTo, getSendingSettings } from './sending-settings';
 
 /**
  * Körs av cron var 15:e minut: 1) kollar om väntande kontaktförfrågningar har accepterats och schemalägger
@@ -75,7 +75,9 @@ export async function processLinkedInOutreach(deadline: number) {
       const li = await client(o.tenant_id);
       try {
         if (!li) throw new Error('LinkupAPI is not connected.');
-        await li.sendMessage(o.profile_url, o.message);
+        // Hänvisar meddelandet till mejlet men inget mejl har gått ut: skicka reservversionen.
+        const text = o.message_no_email && !(await emailSentTo(o.tenant_id, o.contact_id)) ? o.message_no_email : o.message;
+        await li.sendMessage(o.profile_url, text);
         await db.from('linkedin_outreach').update({ status: 'message_sent', message_sent_at: new Date().toISOString(), error: null }).eq('id', o.id);
         res.sent++;
         track(o.tenant_id, 'linkedin_sent');

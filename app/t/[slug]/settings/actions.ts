@@ -531,6 +531,8 @@ export async function saveSendingRules(slug: string, _prev: { ok?: string; error
       tenant_id: ctx.tenant.id, paused: fd.get('paused') === 'on',
       email_days: eDays, email_start: eStart, email_end: eEnd,
       email_daily_limit: int('email_daily_limit', 1, 500, 50), email_min_gap: int('email_min_gap', 0, 240, 0),
+      queue_mode: fd.get('queue_mode') === 'separate' ? 'separate' : 'sequence', linkedin_after_days: int('linkedin_after_days', 0, 30, 2),
+      channel_rules: String(fd.get('channel_rules') ?? '').trim().slice(0, 1500) || null,
       updated_by: ctx.email, updated_at: now,
     }, { onConflict: 'tenant_id' }),
     db.from('linkedin_settings').upsert({

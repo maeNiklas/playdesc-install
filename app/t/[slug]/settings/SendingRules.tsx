@@ -9,6 +9,7 @@ const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${St
 export type SendingRulesView = {
   paused: boolean;
   email: { days: number[]; start: number; end: number; dailyLimit: number; minGap: number };
+  queue: { mode: 'sequence' | 'separate'; linkedinAfterDays: number; channelRules: string };
   li: { days: number[]; start: number; end: number; dailyLimit: number; minGap: number; maxGap: number; followupsInWindow: boolean; queuePaused: boolean };
 };
 
@@ -65,6 +66,26 @@ export function SendingRules({ slug, v, canManage }: { slug: string; v: SendingR
             </div>
           </div>
           <p className="muted sr-tip">LinkedIn restricts accounts that send too much: keep it around 30 a day, and the pause long enough that the day’s sends spread over your sending hours.{v.li.queuePaused && ' The LinkedIn queue itself is paused right now – resume it under LinkedIn → Outreach.'}</p>
+        </div>
+
+        <div className="card">
+          <h2 style={{ margin: 0 }}>⇄ Outreach queue – email and LinkedIn together</h2>
+          <p className="muted" style={{ margin: '4px 0 12px' }}>How the Outreach queue sends to a person who has both an email address and a LinkedIn profile, and how the two messages relate to each other.</p>
+          <div className="sr-grid">
+            <div className="sr-row"><span className="sr-k">Channels</span>
+              <div style={{ display: 'grid', gap: 6 }}>
+                <label className="sr-check"><input type="radio" name="queue_mode" value="sequence" defaultChecked={v.queue.mode === 'sequence'} /> <span><b>One sequence</b> – the email first, then LinkedIn <input type="number" name="linkedin_after_days" min={0} max={30} defaultValue={v.queue.linkedinAfterDays} className="sr-num" style={{ width: 60 }} /> days later, started with one click</span></label>
+                <label className="sr-check"><input type="radio" name="queue_mode" value="separate" defaultChecked={v.queue.mode === 'separate'} /> <span><b>Separate</b> – send the email and the LinkedIn outreach independently, each with its own button</span></label>
+              </div>
+            </div>
+            <div className="sr-row" style={{ alignItems: 'start' }}><span className="sr-k">How they refer to each other</span>
+              <div>
+                <textarea name="channel_rules" rows={4} defaultValue={v.queue.channelRules} maxLength={1500} style={{ width: '100%', padding: 8, border: '1px solid var(--line)', borderRadius: 8, font: 'inherit' }}
+                  placeholder={'E.g. The LinkedIn message may ask "Did you see my email?" – but only if the email has gone out first. The email never mentions LinkedIn.'} />
+                <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>The AI follows this when it writes both messages. A LinkedIn text that mentions the email is only sent if the email has actually gone out by then – otherwise a version without the reference is sent automatically.</p>
+              </div>
+            </div>
+          </div>
         </div>
 
         {canManage ? (

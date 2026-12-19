@@ -226,6 +226,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
           {tab === 'sending' && sendingRules && <SendingRules slug={slug} canManage={!!ctx.canManage} v={{
             paused: sendingRules[0].paused,
             email: sendingRules[0].email,
+            queue: sendingRules[0].queue,
             li: {
               days: sendingRules[1].days?.length ? sendingRules[1].days : sendingRules[1].weekdays_only ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6],
               start: sendingRules[1].window_start, end: sendingRules[1].window_end, dailyLimit: sendingRules[1].daily_limit,

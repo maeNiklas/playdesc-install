@@ -4,7 +4,7 @@ import { getLinkup } from './linkup';
 import { createAdminClient } from './supabase/admin';
 import { track, trackError, trackWarning } from './tenant-jobs';
 import { WORK_TZ } from './work-hours';
-import { getSendingSettings } from './sending-settings';
+import { emailSentTo, getSendingSettings } from './sending-settings';
 
 export type LinkedInSettings = {
   daily_limit: number; window_start: number; window_end: number; min_gap: number; max_gap: number;
@@ -93,7 +93,8 @@ export function renderTemplate(text: string, p: { full_name: string; title: stri
 export async function processLinkedInQueue(deadline: number) {
   const db = createAdminClient();
   const res = { tenants: 0, sent: 0, invited: 0, failed: 0, waiting: 0 };
-  const { data: rows } = await db.from('linkedin_outreach').select('tenant_id').eq('status', 'queued').limit(2000);
+  const ready = `not_before.is.null,not_before.lte.${new Date().toISOString()}`;
+  const { data: rows } = await db.from('linkedin_outreach').select('tenant_id').eq('status', 'queued').or(ready).limit(2000);
   const tenants = [...new Set((rows ?? []).map((r) => r.tenant_id as string))];
   for (const t of tenants) {
     if (Date.now() > deadline) break;
@@ -115,7 +116,7 @@ export async function processLinkedInQueue(deadline: number) {
     const { data: locked } = await db.from('linkedin_settings').update({ next_send_at: next }).eq('tenant_id', t).lte('next_send_at', now.toISOString()).select('tenant_id');
     if (!locked?.length) continue;
 
-    const { data: o } = await db.from('linkedin_outreach').select('*').eq('tenant_id', t).eq('status', 'queued').order('queued_at', { ascending: true }).limit(1).maybeSingle();
+    const { data: o } = await db.from('linkedin_outreach').select('*').eq('tenant_id', t).eq('status', 'queued').or(ready).order('queued_at', { ascending: true }).limit(1).maybeSingle();
     if (!o) continue;
     const { data: mine } = await db.from('linkedin_outreach').update({ status: 'sending', attempts: (o.attempts ?? 0) + 1 }).eq('id', o.id).eq('status', 'queued').select('id').maybeSingle();
     if (!mine) continue;
@@ -130,12 +131,14 @@ export async function processLinkedInQueue(deadline: number) {
       if (!li) throw new Error('LinkupAPI is not connected.');
       const { connected } = await li.getProfile(o.profile_url);
       const at = new Date().toISOString();
+      // Texter som hänvisar till mejlet används bara om mejlet faktiskt har gått ut – annars reservversionen.
+      const noEmail = (o.message_no_email || o.invite_note_no_email) && !(await emailSentTo(t, o.contact_id));
       if (connected) {
-        await li.sendMessage(o.profile_url, o.message);
+        await li.sendMessage(o.profile_url, noEmail && o.message_no_email ? o.message_no_email : o.message);
         await db.from('linkedin_outreach').update({ status: 'message_sent', connected_at: at, message_sent_at: at, error: null }).eq('id', o.id);
         res.sent++; track(t, 'linkedin_sent');
       } else {
-        await li.invite(o.profile_url, o.invite_note);
+        await li.invite(o.profile_url, noEmail && o.invite_note_no_email ? o.invite_note_no_email : o.invite_note);
         await db.from('linkedin_outreach').update({ status: 'invite_pending', invited_at: at, last_checked_at: at, error: null }).eq('id', o.id);
         res.invited++; track(t, 'linkedin_invited');
       }
