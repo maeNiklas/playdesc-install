@@ -11,7 +11,7 @@ type Props = {
   memberships: Membership[];
   tenant?: TenantRef;
   canManage?: boolean;
-  active: 'home' | 'desk' | 'hot' | 'handled' | 'companies' | 'contacts' | 'context' | 'source' | 'mailbox' | 'settings' | 'admin' | 'setup' | 'signal-log' | 'incoming' | 'signal-sourcing';
+  active: 'home' | 'desk' | 'hot' | 'handled' | 'companies' | 'contacts' | 'context' | 'source' | 'mailbox' | 'settings' | 'admin' | 'setup' | 'signal-log' | 'incoming' | 'signal-sourcing' | 'queue';
 };
 
 export function Sidebar({ email, isPlatformAdmin, memberships, tenant, canManage, active }: Props) {
