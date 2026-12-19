@@ -6,6 +6,7 @@ import { clayCredits } from '@/lib/clay';
 import { linkupClient } from '@/lib/linkup';
 import { listMailboxes } from '@/lib/mailbox';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { outreachStats } from '@/lib/replies';
 import { Sidebar } from '../../../components/Sidebar';
 
 export const dynamic = 'force-dynamic';
@@ -16,8 +17,10 @@ function firstName(email: string) {
   return part ? part.charAt(0).toUpperCase() + part.slice(1) : '';
 }
 
-export default async function HomePage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function HomePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ period?: string }> }) {
   const { slug } = await params;
+  const { period: per } = await searchParams;
+  const period = per === '7' ? 7 : per === '90' ? 90 : 30;
   const ctx = await getTenantContext(slug);
   const base = `/t/${slug}`;
   const t = ctx.tenant.id;
@@ -25,13 +28,14 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
   const count = (q: any) => q.then((r: { count: number | null }) => r.count ?? 0);
   // Åtkomsten är redan kontrollerad – räkningarna går med servernyckeln (ingen behörighetsregel per rad).
   const db = createAdminClient();
-  const [integrations, mailboxes, newSignals, signals7d, companies, contacts, scheduled] = await Promise.all([
+  const [integrations, mailboxes, newSignals, signals7d, companies, contacts, scheduled, funnel] = await Promise.all([
     listIntegrations(t), listMailboxes(ctx.email),
     count(db.from('events').select('id', { count: 'exact', head: true }).eq('tenant_id', t).eq('status', 'new')),
     count(db.from('events').select('id', { count: 'exact', head: true }).eq('tenant_id', t).gte('occurred_at', since)),
     count(db.from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', t)),
     count(db.from('contacts').select('id', { count: 'exact', head: true }).eq('tenant_id', t)),
     count(db.from('scheduled_emails').select('id', { count: 'exact', head: true }).eq('tenant_id', t).eq('status', 'scheduled')),
+    outreachStats(t, period),
   ]);
   const has = (p: string) => integrations.some((i) => i.provider === p);
   // Alla anslutna AI-tjänster visas; den som används (senast uppdaterad) står först.
@@ -161,6 +165,31 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
           </div>
 
           <div className="home-sec">
+            <h2>Results</h2>
+            <span className="home-per">{[7, 30, 90].map((d) => <Link key={d} href={`${base}/home${d === 30 ? '' : `?period=${d}`}`} className={period === d ? 'on' : ''}>{d} days</Link>)}</span>
+          </div>
+          <div className="home-funnel">
+            <Link href={`${base}/signal-log`} className="home-fstep">
+              <span className="home-fico" style={{ background: '#2563eb' }}>⚡</span>
+              <b>{funnel.signals.toLocaleString('en-GB')}</b><span>Signals in</span>
+              <small className="muted">received last {period} days</small>
+            </Link>
+            <span className="home-farrow" aria-hidden="true">→</span>
+            <Link href={`${base}/queue`} className="home-fstep">
+              <span className="home-fico" style={{ background: '#db2777' }}>➤</span>
+              <b>{funnel.activated.toLocaleString('en-GB')}</b><span>People activated</span>
+              <small className="muted">✉ {funnel.activatedEmail} emailed · in {funnel.activatedLinkedIn} on LinkedIn</small>
+            </Link>
+            <span className="home-farrow" aria-hidden="true">→</span>
+            <Link href={`${base}/linkedin/inbox`} className="home-fstep">
+              <span className="home-fico" style={{ background: '#16a34a' }}>↩</span>
+              <b>{funnel.replied.toLocaleString('en-GB')}{funnel.activated > 0 && <em> {Math.round((funnel.replied / funnel.activated) * 100)}%</em>}</b><span>Replied</span>
+              <small className="muted">✉ {funnel.repliedEmail} by email · in {funnel.repliedLinkedIn} on LinkedIn</small>
+            </Link>
+          </div>
+          <p className="muted" style={{ fontSize: 12, margin: '6px 0 0' }}>Activated = an email sent or a LinkedIn request/message sent from playdesc. Replies are picked up automatically from your LinkedIn inbox and your connected mailboxes (checked every 30 min – 3 h).</p>
+
+          <div className="home-sec">
             <h2>Your workspace</h2>
             <span className="muted" style={{ fontSize: 12 }}>{ctx.tenant.name}</span>
           </div>
@@ -252,6 +281,19 @@ export default async function HomePage({ params }: { params: Promise<{ slug: str
 .home-conn-row { display: grid; grid-template-columns: 8px auto 1fr; align-items: center; gap: 8px; }
 .home-conn-detail { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .home-dot { width: 8px; height: 8px; border-radius: 50%; }
+.home-per { display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
+.home-per a { font-size: 12px; padding: 3px 10px; border-radius: 999px; color: var(--muted); text-decoration: none; }
+.home-per a.on { background: var(--ink); color: var(--bg); }
+.home-funnel { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: stretch; }
+.home-fstep { display: grid; gap: 2px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); text-decoration: none; }
+.home-fstep:hover { background: var(--hover); }
+.home-fstep b { font-size: 26px; line-height: 1.1; }
+.home-fstep b em { font-style: normal; font-size: 14px; color: #16a34a; margin-left: 4px; }
+.home-fstep > span:not(.home-fico) { font-weight: 600; font-size: 13.5px; }
+.home-fstep small { font-size: 12px; }
+.home-fico { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 14px; margin-bottom: 6px; }
+.home-farrow { align-self: center; color: var(--muted); font-size: 18px; }
+@media (max-width: 760px) { .home-funnel { grid-template-columns: 1fr; } .home-farrow { display: none; } }
 .home-credits { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .home-credit { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 13px; }
 .home-credit b { font-size: 17px; }
