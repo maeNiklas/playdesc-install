@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState, useTransition, type ReactNode } from 'react';
 import { Layer } from '../../../components/Layer';
+import { MessageFocus } from '../../../components/MessageFocus';
 import type { QueueItem } from '@/lib/outreach-queue';
 import { launchOutreach, prepareOutreach, queueDetails, skipPerson, type Prepared, type QueueDetails } from './actions';
 
@@ -32,7 +33,7 @@ export function QueueList({ slug, items, companies, sort, mode, aiEnabled, mailb
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (info || /input|textarea|select/i.test(t.tagName) || t.isContentEditable) return;
+      if (info || document.querySelector('.layer') || /input|textarea|select/i.test(t.tagName) || t.isContentEditable) return;
       if (e.key === 'ArrowRight') go(1);
       if (e.key === 'ArrowLeft') go(-1);
     };
@@ -62,7 +63,7 @@ export function QueueList({ slug, items, companies, sort, mode, aiEnabled, mailb
   const p = prep[it.contactId];
   const next = list[idx + 1];
   return (
-    <div className="oq-focus">
+    <div className={`oq-focus ${p ? 'writing' : ''}`}>
       <div className="oq-nav">
         <button className="btn" onClick={() => go(-1)} disabled={idx === 0} aria-label="Previous person">←</button>
         <span className="oq-count"><b>{idx + 1}</b> of {list.length}</span>
@@ -109,7 +110,7 @@ export function QueueList({ slug, items, companies, sort, mode, aiEnabled, mailb
         {err && <div className="notice err" style={{ margin: 0 }}>{err}</div>}
         {p && !syncing && (
           <>
-            <Composer slug={slug} it={it} prep={p} mode={mode} mailboxes={mailboxes} onDone={(m) => remove(m)} />
+            <Composer key={p.preparedAt} slug={slug} it={it} prep={p} mode={mode} mailboxes={mailboxes} onDone={(m) => remove(m)} />
             <div className="oq-after">
               <button className="btn" onClick={sync}>↻ Sync again</button>
               <button className="btn" onClick={() => go(1)} disabled={idx >= list.length - 1}>Leave for now · next →</button>
@@ -202,6 +203,8 @@ function Composer({ slug, it, prep, mode, mailboxes, onDone }: { slug: string; i
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
   const [sentEmail, setSentEmail] = useState(false);
   const [sentLi, setSentLi] = useState(false);
+  const [ch, setCh] = useState<'email' | 'linkedin'>(prep.email ? 'email' : 'linkedin');
+  const version = `${it.contactId}:${prep.preparedAt}`;
   const r = prep.research;
   const both = Boolean(email && li);
   const seq = mode === 'sequence' && both;
@@ -215,7 +218,17 @@ function Composer({ slug, it, prep, mode, mailboxes, onDone }: { slug: string; i
       if ((!email || e) && (!li || l)) onDone(`✓ ${res.ok}`);
     }
   });
-  const liNoteLabel = prep.liConnected ? null : 'Connection note';
+  // Startknappen och eventuella fel följer med meddelandet, även i den stora vyn.
+  const startSeq = seq && !(sentEmail && sentLi) && (
+        <div className="oq-go">
+          <button className="btn-primary" disabled={busy} onClick={() => {
+            if (!window.confirm(`Start the sequence to ${it.name}?\n\n1. The email goes out now (or at the next allowed time).\n2. The LinkedIn ${prep.liConnected ? 'message' : 'connection request'} is queued for ${prep.linkedinAfterDays} day(s) later${li?.refersToEmail ? ' – it mentions the email only if the email has actually been sent by then' : ''}.`)) return;
+            go(['email', 'linkedin']);
+          }}>{busy ? 'Starting…' : '▶ Start sequence'}</button>
+          <span className="muted" style={{ fontSize: 12 }}>Follows your sending rules (days, times and limits).</span>
+        </div>
+  );
+  const problem = msg?.error && <div className="notice err" style={{ margin: 0 }}>{msg.error}</div>;
   return (
     <div className="oq-comp">
       {r ? (
@@ -225,55 +238,42 @@ function Composer({ slug, it, prep, mode, mailboxes, onDone }: { slug: string; i
         </div>
       ) : prep.researchError ? <div className="muted" style={{ fontSize: 12.5 }}>Research could not be fetched ({prep.researchError}) – the messages are based on the signals only.</div> : null}
 
-      {seq && (
-        <div className="oq-plan">
-          <span className="oq-step">1 · ✉ Email {prep.emailAlreadySent ? '' : 'now (within your sending hours)'}</span><span className="oq-arrow">→</span>
-          <span className="oq-step">2 · in LinkedIn {prep.liConnected ? 'message' : 'connection request'} {prep.linkedinAfterDays} day{prep.linkedinAfterDays === 1 ? '' : 's'} later</span>
-          {!prep.liConnected && <><span className="oq-arrow">→</span><span className="oq-step">3 · message after they accept</span></>}
+      {both ? (
+        <div className="mf-tabs" role="tablist" aria-label="Message">
+          <button type="button" role="tab" aria-selected={ch === 'email'} className={ch === 'email' ? 'on' : ''} onClick={() => setCh('email')}>{seq ? '1 · ' : ''}✉ Email<small>{sentEmail ? '✓ handled' : seq && !prep.emailAlreadySent ? 'now (within your sending hours)' : ''}</small></button>
+          <button type="button" role="tab" aria-selected={ch === 'linkedin'} className={ch === 'linkedin' ? 'on' : ''} onClick={() => setCh('linkedin')}>{seq ? '2 · ' : ''}in LinkedIn<small>{sentLi ? '✓ queued' : seq ? `${prep.linkedinAfterDays} day${prep.linkedinAfterDays === 1 ? '' : 's'} later${prep.liConnected ? '' : ' · message after they accept'}` : ''}</small></button>
         </div>
+      ) : null}
+
+      {email && ch === 'email' && (
+        <MessageFocus key="email" slug={slug} contactId={it.contactId} channel="email" to={`${it.name}${prep.toEmail ? ` <${prep.toEmail}>` : ''}`} version={version} disabled={sentEmail}
+          parts={[{ key: 'subject', label: 'Subject', value: email.subject, kind: 'subject' }, { key: 'body', label: 'Email', value: email.body, kind: 'text' }]}
+          onChange={(k, v) => setEmail({ ...email, [k]: v })}
+          actions={sentEmail ? <span className="oq-done">✓ handled</span> : <>
+            {mailboxes.length > 1 && <label className="muted" style={{ fontSize: 13 }}>From <select value={mailbox} onChange={(e) => setMailbox(e.target.value)}>{mailboxes.map((m) => <option key={m.id} value={m.id}>{m.address}</option>)}</select></label>}
+            {!seq && <button className="btn-primary oq-big" disabled={busy} onClick={() => go(['email'])}>{busy ? 'Sending…' : '✉ Send email'}</button>}
+            {startSeq}{problem}
+          </>} />
+      )}
+      {li && ch === 'linkedin' && (
+        <>
+          <MessageFocus key="linkedin" slug={slug} contactId={it.contactId} channel="linkedin" to={it.name} version={version} disabled={sentLi}
+            parts={[...(prep.liConnected ? [] : [{ key: 'note', label: 'Connection note', value: li.note, kind: 'text' as const, max: 300 }]), { key: 'message', label: prep.liConnected ? 'Message' : 'Message after they accept', value: li.message, kind: 'text' as const }]}
+            onChange={(k, v) => setLi({ ...li, [k]: v })}
+            actions={sentLi ? <span className="oq-done">✓ queued</span> : <>
+              {!seq && <button className="btn-primary oq-big" disabled={busy} onClick={() => go(['linkedin'])}>{busy ? 'Adding…' : 'in Add to LinkedIn queue'}</button>}
+              {startSeq}{problem}
+            </>} />
+          {li.refersToEmail && (
+            <details className="oq-alt oq-draft">
+              <summary>Refers to the email – version used if no email has gone out by then</summary>
+              {!prep.liConnected && <textarea rows={3} maxLength={300} value={li.noteNoEmail} onChange={(e) => setLi({ ...li, noteNoEmail: e.target.value })} disabled={sentLi} aria-label="Connection note without email reference" />}
+              <textarea rows={5} value={li.messageNoEmail} onChange={(e) => setLi({ ...li, messageNoEmail: e.target.value })} disabled={sentLi} aria-label="Message without email reference" />
+            </details>
+          )}
+        </>
       )}
 
-      <div className={`oq-drafts ${both ? 'two' : ''}`}>
-        {email && (
-          <div className={`oq-draft ${sentEmail ? 'done' : ''}`}>
-            <div className="oq-dh"><b>✉ Email</b>{sentEmail && <span className="oq-done">✓ handled</span>}</div>
-            <input value={email.subject} onChange={(e) => setEmail({ ...email, subject: e.target.value })} disabled={sentEmail} aria-label="Subject" />
-            <textarea rows={9} value={email.body} onChange={(e) => setEmail({ ...email, body: e.target.value })} disabled={sentEmail} aria-label="Email body" />
-            {mailboxes.length > 1 && !sentEmail && (
-              <label className="muted" style={{ fontSize: 12 }}>From <select value={mailbox} onChange={(e) => setMailbox(e.target.value)}>{mailboxes.map((m) => <option key={m.id} value={m.id}>{m.address}</option>)}</select></label>
-            )}
-            {!seq && !sentEmail && <button className="btn-primary" disabled={busy} onClick={() => go(['email'])}>{busy ? 'Sending…' : '✉ Send email'}</button>}
-          </div>
-        )}
-        {li && (
-          <div className={`oq-draft ${sentLi ? 'done' : ''}`}>
-            <div className="oq-dh"><b><span className="oq-ch li">in</span> LinkedIn</b>{prep.liConnected && <span className="muted"> · already connected</span>}{sentLi && <span className="oq-done">✓ queued</span>}</div>
-            {liNoteLabel && <><label className="oq-lbl">{liNoteLabel} <span className="muted">({li.note.length}/300)</span></label>
-              <textarea rows={3} maxLength={300} value={li.note} onChange={(e) => setLi({ ...li, note: e.target.value })} disabled={sentLi} /></>}
-            <label className="oq-lbl">{prep.liConnected ? 'Message' : 'Message after they accept'}</label>
-            <textarea rows={5} value={li.message} onChange={(e) => setLi({ ...li, message: e.target.value })} disabled={sentLi} />
-            {li.refersToEmail && (
-              <details className="oq-alt">
-                <summary>Refers to the email – version used if no email has gone out by then</summary>
-                {liNoteLabel && <textarea rows={3} maxLength={300} value={li.noteNoEmail} onChange={(e) => setLi({ ...li, noteNoEmail: e.target.value })} disabled={sentLi} aria-label="Connection note without email reference" />}
-                <textarea rows={4} value={li.messageNoEmail} onChange={(e) => setLi({ ...li, messageNoEmail: e.target.value })} disabled={sentLi} aria-label="Message without email reference" />
-              </details>
-            )}
-            {!seq && !sentLi && <button className="btn-primary" disabled={busy} onClick={() => go(['linkedin'])}>{busy ? 'Adding…' : 'in Add to LinkedIn queue'}</button>}
-          </div>
-        )}
-      </div>
-
-      {seq && !(sentEmail && sentLi) && (
-        <div className="oq-go">
-          <button className="btn-primary" disabled={busy} onClick={() => {
-            if (!window.confirm(`Start the sequence to ${it.name}?\n\n1. The email goes out now (or at the next allowed time).\n2. The LinkedIn ${prep.liConnected ? 'message' : 'connection request'} is queued for ${prep.linkedinAfterDays} day(s) later${li?.refersToEmail ? ' – it mentions the email only if the email has actually been sent by then' : ''}.`)) return;
-            go(['email', 'linkedin']);
-          }}>{busy ? 'Starting…' : '▶ Start sequence'}</button>
-          <span className="muted" style={{ fontSize: 12 }}>Follows your sending rules (days, times and limits).</span>
-        </div>
-      )}
-      {msg?.error && <div className="notice err" style={{ margin: 0 }}>{msg.error}</div>}
       {msg?.ok && <div className="notice" style={{ margin: 0 }}>✓ {msg.ok}</div>}
     </div>
   );

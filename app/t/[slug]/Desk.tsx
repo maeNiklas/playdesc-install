@@ -20,6 +20,7 @@ import { EMAIL_LANGUAGES, MAX_DAYS_BETWEEN, MAX_SEQUENCE_STEPS, type EmailDefaul
 import { FIT_COLOR, FIT_LABEL, FitRing } from '../../components/FitRing';
 import { DEFAULT_HOURS, followUpTime, hhmm, hoursLabel, isWorkingTime, nextSendTime, type SendHours } from '@/lib/work-hours';
 import { passesSensitivity, SENSITIVITY, type SensitivityLevel } from '@/lib/sensitivity';
+import { MessageFocus } from '../../components/MessageFocus';
 import { ResearchNote, shareResearch, type ResearchInfo } from '../../components/ResearchNote';
 import { unfollowCompany } from './companies/sourcing-actions';
 import { cancelScheduledEmail, deleteEmailInstruction, draftEmail, openInCrm, scheduleDraftEmail, setCompanyHandled, sendDraftEmail, sendSequence, setEventStatus, sendToSlack, type DraftedEmail } from './actions';
@@ -386,7 +387,7 @@ function Insights({ rows, now, open, types }: { rows: Group[]; now: number; open
   );
 }
 
-function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnabled, slackEnabled, emailDefaults, mailboxes, instructions, scheduled, hours, onClose, onAct, onHandleAll, onUnfollow, onError }: {
+function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnabled, slackEnabled, emailDefaults, mailboxes, instructions, scheduled, hours, onClose, onAct, onHandleAll, onUnfollow, onError: reportError }: {
   onHandleAll: () => void; onUnfollow: () => void;
   hours: SendHours; g: Group; now: number; slug: string; crmLabel: string | null; aiEnabled: boolean; linkedinEnabled: boolean; clayEnabled: boolean; slackEnabled: boolean; emailDefaults: EmailDefaults; mailboxes: MailboxRef[]; instructions: EmailInstruction[]; scheduled: ScheduledRef[];
   onClose: () => void; onAct: (e: DeskEvent, s: string) => void; onError: (m: string) => void;
@@ -394,11 +395,18 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
   const h = heat(g.score);
   const c = g.c;
   const router = useRouter();
+  // Felet visas även vid meddelandet – listans felrad ligger bakom det stora lagret.
+  const [localErr, setLocalErr] = useState('');
+  const onError = (m: string) => { setLocalErr(m); reportError(m); };
+  const [stepIdx, setStepIdx] = useState(0);
+  const [draftVersion, setDraftVersion] = useState(0);
   const [crmBusy, setCrmBusy] = useState(false);
   const [drafts, setDrafts] = useState<DraftedEmail[] | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
   const [research, setResearch] = useState<ResearchInfo | null>(null);
   const [copied, setCopied] = useState<number | null>(null);
+  const draftIdx = drafts ? Math.min(stepIdx, drafts.length - 1) : 0;
+  const draft = drafts?.[draftIdx] ?? null;
   const contacts = c.contacts ?? [];
   const latestPersonal = g.all.find((e) => e.contact_id && contacts.some((p) => p.id === e.contact_id))?.contact_id;
   const [contactId, setContactId] = useState<string>(latestPersonal ?? contacts.find((p) => p.email)?.id ?? contacts[0]?.id ?? '');
@@ -485,7 +493,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
   async function makeDraft(withChange = false) {
     if (noEmail) return onError(person ? `${person.full_name} has no email address – add one before writing an email.` : 'Choose a person with an email address first.');
     if (withChange && !change.trim()) return onError('Write what should change first.');
-    setDraftBusy(true); setSavedNote('');
+    setDraftBusy(true); setSavedNote(''); setLocalErr('');
     const res = await draftEmail(slug, c.id, {
       contactId: contactId || null, language: lang || undefined, steps: steps ? Number(steps) : undefined, daysBetween: Number(days) || undefined, remember,
       ...(withChange && drafts ? { instruction: change, saveInstruction: saveScope, previous: drafts } : {}),
@@ -493,7 +501,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
     setDraftBusy(false);
     if ('error' in res && res.error) return onError(res.error);
     if ('emails' in res && res.emails) {
-      setDrafts(res.emails); setSentSteps({});
+      setDrafts(res.emails); setSentSteps({}); setDraftVersion((v) => v + 1); if (!withChange) setStepIdx(0);
       setResearch((res as any).research ?? null); shareResearch((res as any).research, c.id);
       if (withChange) {
         setChange('');
@@ -583,22 +591,6 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
           </ul>
         </details>
       )}
-      {drafts && (
-        <div className="seq-change">
-          <label htmlFor="seq-change">What should change?</label>
-          <textarea id="seq-change" value={change} onChange={(e) => setChange(e.target.value)} rows={2}
-            placeholder="e.g. Shorter, more informal, mention our case with Acme, don't use the word 'synergies'" />
-          <div className="acts">
-            <select value={saveScope} onChange={(e) => setSaveScope(e.target.value as typeof saveScope)} aria-label="Save instruction">
-              <option value="customer">Remember for all future emails</option>
-              {person && <option value="person">Remember for {person.full_name} only</option>}
-              <option value="none">Just this time</option>
-            </select>
-            <button className="btn-primary" onClick={() => makeDraft(true)} disabled={draftBusy || !change.trim()}>{draftBusy ? 'Rewriting…' : 'Apply change'}</button>
-          </div>
-          {savedNote && <div className="saved-rule">✓ {savedNote}</div>}
-        </div>
-      )}
       {drafts && !mailbox && <div className="muted" style={{ fontSize: 12 }}>Want to send directly? <a href={`/t/${slug}/mailbox`}>Connect your Gmail or Outlook</a>.</div>}
       {drafts && mailbox && !person?.email && (
         <div className="muted" style={{ fontSize: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -629,14 +621,19 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
           <button className="btn-primary" onClick={sendAll} disabled={sending !== null || Object.keys(sentSteps).length > 0}>{sending === -1 ? 'Sending…' : isWorkingTime(new Date(), hours) ? '✉ Send sequence' : '⏱ Queue sequence'}</button>
         </div>
       )}
-      {drafts?.map((e, i) => (
-        <div key={i} className="seq-mail">
-          <div className="muted" style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
-            Email {e.step}
-            {drafts.length > 1 && (e.step === 1 ? <span>· day 0</span> : <>· day <input className="day" type="number" min={0} max={365} value={e.send_after_days} aria-label={`Send day for email ${e.step}`} onChange={(ev) => setDay(i, ev.target.value)} /></>)}
-          </div>
-          <input value={e.subject} aria-label={`Subject email ${e.step}`} onChange={(ev) => setDrafts(drafts.map((d, j) => j === i ? { ...d, subject: ev.target.value } : d))} />
-          <textarea value={e.body} aria-label={`Body email ${e.step}`} onChange={(ev) => setDrafts(drafts.map((d, j) => j === i ? { ...d, body: ev.target.value } : d))} />
+      {drafts && draft && person && (() => {
+        const e = draft, i = draftIdx;
+        return (
+          <MessageFocus slug={slug} contactId={person.id} channel="email" to={`${person.full_name}${person.email ? ` <${person.email}>` : ''}`} version={`${person.id}:${draftVersion}:${i}`} startLarge disabled={Boolean(sentSteps[i])}
+            parts={[{ key: 'subject', label: 'Subject', value: e.subject, kind: 'subject' }, { key: 'body', label: 'Email', value: e.body, kind: 'text' }]}
+            onChange={(k, v) => setDrafts(drafts.map((d, j) => (j === i ? { ...d, [k]: v } : d)))}
+            header={drafts.length > 1 ? (
+              <div className="mf-tabs" role="tablist" aria-label="Emails in the sequence">
+                {drafts.map((d, j) => <button key={j} type="button" role="tab" aria-selected={j === i} className={j === i ? 'on' : ''} onClick={() => setStepIdx(j)}>Email {d.step}<small>{sentSteps[j] ? '✓' : `day ${d.send_after_days}`}</small></button>)}
+                {e.step > 1 && <label className="muted" style={{ fontSize: 13, alignSelf: 'center' }}>Send on day <input className="day" type="number" min={0} max={365} value={e.send_after_days} aria-label={`Send day for email ${e.step}`} onChange={(ev) => setDay(i, ev.target.value)} style={{ width: 60 }} /></label>}
+              </div>
+            ) : undefined}
+            actions={<div style={{ display: 'grid', gap: 12, width: '100%' }}>
           <div className="acts">
             <button className="btn" onClick={() => copy(asText(e), i)}>{copied === i ? 'Copied' : 'Copy'}</button>
             {mailbox && person?.email && (sentSteps[i]
@@ -648,8 +645,24 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
                   </>
                 : <button className="btn-primary" onClick={() => send(e, i)} disabled={sending !== null}>{sending === i ? 'Sending…' : isWorkingTime(new Date(), hours) ? `Send${drafts.length > 1 ? ` email ${e.step}` : ''} now` : `⏱ Send ${fmtWhen(nextSendTime(new Date(), hours))}`}</button>)}
           </div>
+              {localErr && <div className="notice err" role="alert">{localErr}</div>}
+        <div className="seq-change">
+          <label htmlFor="seq-change">What should change?</label>
+          <textarea id="seq-change" value={change} onChange={(e) => setChange(e.target.value)} rows={2}
+            placeholder="e.g. Shorter, more informal, mention our case with Acme, don't use the word 'synergies'" />
+          <div className="acts">
+            <select value={saveScope} onChange={(e) => setSaveScope(e.target.value as typeof saveScope)} aria-label="Save instruction">
+              <option value="customer">Remember for all future emails</option>
+              {person && <option value="person">Remember for {person.full_name} only</option>}
+              <option value="none">Just this time</option>
+            </select>
+            <button className="btn-primary" onClick={() => makeDraft(true)} disabled={draftBusy || !change.trim()}>{draftBusy ? 'Rewriting…' : 'Apply change'}</button>
+          </div>
+          {savedNote && <div className="saved-rule">✓ {savedNote}</div>}
         </div>
-      ))}
+            </div>} />
+        );
+      })()}
     </div>
   );
   const facts = [c.industry, c.employees ? `${c.employees} employees` : null, c.owner_email ? `Owner ${c.owner_email.split('@')[0]}` : null].filter(Boolean);

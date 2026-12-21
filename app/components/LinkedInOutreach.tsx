@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { MessageFocus } from './MessageFocus';
 import { ResearchNote, shareResearch, type ResearchInfo } from './ResearchNote';
 import { cancelLinkedInOutreach, checkLinkedInOutreach, draftLinkedInTexts, linkedinOutreachState, startLinkedInOutreach } from '../t/[slug]/linkedin-actions';
 
@@ -21,6 +22,7 @@ export function LinkedInOutreach({ slug, contactId, name, aiEnabled }: { slug: s
   const [rows, setRows] = useState<Row[]>([]);
   const [note, setNote] = useState('');
   const [message, setMessage] = useState('');
+  const [aiVersion, setAiVersion] = useState(0); // > 0 = texten är skriven av AI:n och visas i fokus med källor
   const [delay, setDelay] = useState('1');
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState<{ ok?: string; error?: string } | null>(null);
@@ -46,6 +48,7 @@ export function LinkedInOutreach({ slug, contactId, name, aiEnabled }: { slug: s
     setResearch((r as any).research ?? null); shareResearch((r as any).research);
     if (connected !== true) setNote((r as any).note ?? '');
     setMessage((r as any).message ?? '');
+    setAiVersion((v) => v + 1);
   }
   async function start() {
     const when = Number(delay) === 0 ? 'right after they accept' : `${delay} day${Number(delay) > 1 ? 's' : ''} after they accept`;
@@ -59,7 +62,7 @@ export function LinkedInOutreach({ slug, contactId, name, aiEnabled }: { slug: s
     const r = await startLinkedInOutreach(slug, contactId, { note: connected ? '' : note, message, delayDays: Number(delay) });
     setBusy('');
     setMsg(r as any);
-    if ('ok' in r) { setNote(''); setMessage(''); await load(); router.refresh(); }
+    if ('ok' in r) { setNote(''); setMessage(''); setAiVersion(0); await load(); router.refresh(); }
   }
   async function cancel(id: string) {
     if (!window.confirm('Cancel this LinkedIn outreach? A request that was already sent stays on LinkedIn.')) return;
@@ -103,14 +106,19 @@ export function LinkedInOutreach({ slug, contactId, name, aiEnabled }: { slug: s
 
       {!loading && !active && (
         <div className="li-form">
-          {connected !== true && (
+          {aiVersion > 0 && (
+            <MessageFocus slug={slug} contactId={contactId} channel="linkedin" to={name} version={`${contactId}:${aiVersion}`} startLarge
+              parts={[...(connected !== true ? [{ key: 'note', label: 'Connection note', value: note, kind: 'text' as const, max: 300 }] : []), { key: 'message', label: connected === true ? 'Message' : 'Message after they accept', value: message, kind: 'text' as const }]}
+              onChange={(k, v) => (k === 'note' ? setNote(v) : setMessage(v))} />
+          )}
+          {aiVersion === 0 && connected !== true && (
             <label>Connection note <span className="muted">(optional, {note.length}/300)</span>
               <textarea rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Hi ${first}, …`} />
             </label>
           )}
-          <label>{connected === true ? 'Message' : 'Message after they accept'} <span className="muted">{connected === true ? '' : '(optional)'}</span>
+          {aiVersion === 0 && <label>{connected === true ? 'Message' : 'Message after they accept'} <span className="muted">{connected === true ? '' : '(optional)'}</span>
             <textarea rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={`Hi ${first}, thanks for connecting …`} />
-          </label>
+          </label>}
           <div className="li-row">
             <label className="li-delay">{connected === true ? 'Send' : 'Send message'}
               <select value={delay} onChange={(e) => setDelay(e.target.value)}>

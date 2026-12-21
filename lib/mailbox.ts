@@ -159,7 +159,7 @@ export async function sendMail(userEmail: string, msg: { to: string; toName?: st
   return { provider, from: address, id: '' };
 }
 
-export type MailHit = { date: string; from: string; to: string; subject: string; snippet: string; mailbox: string };
+export type MailHit = { date: string; from: string; to: string; subject: string; snippet: string; mailbox: string; url?: string | null };
 
 /**
  * Söker i användarens anslutna inkorgar efter mejl med bolagets domän eller kontakternas adresser.
@@ -188,13 +188,14 @@ export async function searchMail(userEmail: string, terms: { domain?: string | n
           const md = await mr.json();
           const h = (n: string) => String((md.payload?.headers ?? []).find((x: any) => String(x.name).toLowerCase() === n.toLowerCase())?.value ?? '');
           const dt = new Date(Number(md.internalDate) || h('Date'));
-          hits.push({ date: isNaN(dt.getTime()) ? '' : dt.toISOString(), from: h('From'), to: h('To'), subject: h('Subject'), snippet: String(md.snippet ?? '').slice(0, 300), mailbox: address });
+          hits.push({ date: isNaN(dt.getTime()) ? '' : dt.toISOString(), from: h('From'), to: h('To'), subject: h('Subject'), snippet: String(md.snippet ?? '').slice(0, 300), mailbox: address,
+            url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(address)}#all/${m.id}` });
         }));
       } else {
         const kql = [...(domain ? [`"${domain}"`] : []), ...emails.map((e) => `"${e}"`)].join(' OR ');
-        const url = `https://graph.microsoft.com/v1.0/me/messages?$search=${encodeURIComponent(`"participants:${domain ?? emails[0]}"`)}&$top=${max}&$select=subject,from,toRecipients,receivedDateTime,bodyPreview`;
+        const url = `https://graph.microsoft.com/v1.0/me/messages?$search=${encodeURIComponent(`"participants:${domain ?? emails[0]}"`)}&$top=${max}&$select=subject,from,toRecipients,receivedDateTime,bodyPreview,webLink`;
         let r = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
-        if (r.status === 400) r = await fetch(`https://graph.microsoft.com/v1.0/me/messages?$search=${encodeURIComponent(kql)}&$top=${max}&$select=subject,from,toRecipients,receivedDateTime,bodyPreview`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
+        if (r.status === 400) r = await fetch(`https://graph.microsoft.com/v1.0/me/messages?$search=${encodeURIComponent(kql)}&$top=${max}&$select=subject,from,toRecipients,receivedDateTime,bodyPreview,webLink`, { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' });
         if (r.status === 403 || r.status === 401) throw new Error('No read access – reconnect the mailbox under “My mailbox” to allow playdesc to read email history.');
         if (!r.ok) throw new Error(`Outlook ${r.status}`);
         const d = await r.json();
@@ -202,7 +203,7 @@ export async function searchMail(userEmail: string, terms: { domain?: string | n
           hits.push({
             date: String(m.receivedDateTime ?? ''), from: String(m.from?.emailAddress?.address ?? ''),
             to: (m.toRecipients ?? []).map((t: any) => t.emailAddress?.address).filter(Boolean).join(', '),
-            subject: String(m.subject ?? ''), snippet: String(m.bodyPreview ?? '').slice(0, 300), mailbox: address,
+            subject: String(m.subject ?? ''), snippet: String(m.bodyPreview ?? '').slice(0, 300), mailbox: address, url: m.webLink ?? null,
           });
         }
       }

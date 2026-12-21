@@ -21,6 +21,9 @@ export type Prepared = Drafts & {
   researchError?: string | null;
   mode: 'sequence' | 'separate'; linkedinAfterDays: number; emailAlreadySent: boolean;
   liConnected: boolean;
+  /** Ändras vid varje synk så att texterna och källorna byts ut. */
+  preparedAt: string;
+  toEmail: string | null;
 };
 
 async function person(tenantId: string, contactId: string) {
@@ -91,7 +94,7 @@ ${rulesText}Reply ONLY with JSON: {${wantEmail ? '"email": {"subject": "...", "b
       } : null,
       research: b ? { headline: b.content.headline, verdict: b.verdict, at: b.created_at, ran: research.ran } : null,
       researchError: (research as any).error ?? null,
-      mode: rules.queue.mode, linkedinAfterDays: rules.queue.linkedinAfterDays, emailAlreadySent: sentBefore, liConnected,
+      mode: rules.queue.mode, linkedinAfterDays: rules.queue.linkedinAfterDays, emailAlreadySent: sentBefore, liConnected, preparedAt: new Date().toISOString(), toEmail: p.email ?? null,
     };
   } catch (e: any) {
     return { error: 'The AI did not return usable texts: ' + String(e?.message ?? e).slice(0, 200) };

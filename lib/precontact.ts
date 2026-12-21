@@ -5,6 +5,7 @@ import type { CrmInsight } from './crm/types';
 import { getEmailDefaults } from './email-settings';
 import { getLinkup } from './linkup';
 import { searchMail, type MailHit } from './mailbox';
+import type { SourceItem } from './message-refs';
 import { createAdminClient } from './supabase/admin';
 
 export type SourceStatus = { key: string; label: string; status: 'ok' | 'empty' | 'not_connected' | 'error'; detail: string };
@@ -18,11 +19,24 @@ export type BriefContent = {
   openers: string[];
   web_sources?: { url: string; title: string | null }[];
 };
+/** Originalkällorna bakom researchen. Mejl har en ägare och visas bara för den vars inkorg de kommer från. */
+type Evidence = Omit<SourceItem, 'id'> & { owner?: string };
 export type Brief = { id: string; created_at: string; created_by: string; verdict: BriefContent['verdict']; content: BriefContent; sources: SourceStatus[] };
 
 const withTimeout = <T,>(p: Promise<T>, ms: number, what: string) =>
   Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`${what} timed out`)), ms))]);
 const msg = (e: unknown) => String((e as any)?.message ?? e).slice(0, 200);
+/** LinkedIn-profilen som läsbar text. */
+function readable(x: any, depth = 0): string {
+  if (x == null || depth > 5) return '';
+  if (Array.isArray(x)) return x.map((v) => readable(v, depth + 1)).filter(Boolean).join('\n');
+  if (typeof x === 'object') return Object.entries(x).map(([k, v]) => {
+    if (v == null || v === '' || /url|picture|image|urn|^id$|_id$/i.test(k)) return '';
+    const t = readable(v, depth + 1);
+    return t ? (typeof v === 'object' ? t : `${k.replace(/_/g, ' ')}: ${t}`) : '';
+  }).filter(Boolean).join('\n');
+  return String(x);
+}
 const day = (s: string | null | undefined) => (s ? String(s).slice(0, 10) : '');
 
 /** Samlar allt vi vet om bolaget och personerna från alla kopplade källor och låter AI:n sammanfatta det inför en kontakt. */
@@ -160,12 +174,25 @@ ${web?.text ? web.text.slice(0, 5000) : 'not available'}`;
     watch_out: list(parsed.watch_out), openers: list(parsed.openers).slice(0, 4),
     web_sources: web?.sources?.slice(0, 6) ?? [],
   };
+  const evidence: Evidence[] = [
+    ...mail.map((h): Evidence => ({ kind: 'email', owner: userEmail.toLowerCase(), label: 'Email in your mailbox', title: h.subject || '(no subject)', detail: h.snippet, at: h.date || null, url: h.url ?? null, href: null, note: `From ${h.from} to ${h.to}` })),
+    ...(crm?.found ? [
+      ...(Object.keys(crm.facts).length ? [{ kind: 'crm', label: 'CRM · company', title: c.name, detail: Object.entries(crm.facts).map(([k, v]) => `${k}: ${v}`).join('\n'), at: null, url: crm.url ?? null, href: null, note: null } as Evidence] : []),
+      ...crm.deals.map((d): Evidence => ({ kind: 'crm', label: 'CRM · deal', title: d.name, detail: [d.stage && `Stage: ${d.stage}`, d.amount && `Amount: ${d.amount}`, d.closeDate && `Close date: ${d.closeDate}`].filter(Boolean).join('\n'), at: null, url: crm.url ?? null, href: null, note: null })),
+      ...crm.timeline.map((t): Evidence => ({ kind: 'crm', label: `CRM · ${t.kind}`, title: t.text.split(/[:\n]/)[0].slice(0, 120) || t.kind, detail: t.text, at: t.date || null, url: crm.url ?? null, href: null, note: null })),
+    ] : []),
+    ...linkedin.map((l: any): Evidence => ({ kind: 'linkedin', label: 'LinkedIn profile', title: l.name, detail: readable(l.profile).slice(0, 4000), at: null,
+      url: contacts.find((p) => p.full_name === l.name)?.linkedin_url ?? null, href: null, note: l.connected_to_you ? 'You are connected' : null })),
+    ...(web?.text ? [{ kind: 'web', label: 'Web & news', title: `Web search about ${c.name}`, detail: web.text.slice(0, 5000), at: new Date().toISOString(), url: null, href: null, note: null, links: web.sources.slice(0, 10).map((s) => ({ url: s.url, title: s.title })) } as Evidence] : []),
+  ];
   const order = ['playdesc', 'crm', 'mail', 'linkedin', 'web'];
   sources.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   const { data: row, error } = await db.from('company_briefs')
     .insert({ tenant_id: tenantId, company_id: companyId, created_by: userEmail, verdict: content.verdict, content, sources })
     .select('id, created_at, created_by, verdict, content, sources').single();
   if (error) throw new Error(error.message);
+  const { error: evErr } = await db.from('company_brief_evidence').insert({ brief_id: row.id, tenant_id: tenantId, evidence });
+  if (evErr) console.error('brief evidence', evErr.message);
   return row as Brief;
 }
 
@@ -173,6 +200,35 @@ export async function latestBrief(tenantId: string, companyId: string): Promise<
   const { data } = await createAdminClient().from('company_briefs').select('id, created_at, created_by, verdict, content, sources')
     .eq('tenant_id', tenantId).eq('company_id', companyId).order('created_at', { ascending: false }).limit(1).maybeSingle();
   return (data as Brief) ?? null;
+}
+
+/** Finns originalkällorna sparade? Research från före den funktionen görs om när ett nytt utkast skrivs. */
+async function hasEvidence(briefId: string) {
+  const { count } = await createAdminClient().from('company_brief_evidence').select('brief_id', { count: 'exact', head: true }).eq('brief_id', briefId);
+  return Boolean(count);
+}
+
+/**
+ * Originalkällorna i den senaste researchen. Mejl ur en kollegas inkorg visas aldrig – då (och för äldre research utan sparade källor)
+ * läggs AI:ns sammanfattning till, så att påståenden ändå kan spåras dit.
+ */
+export async function briefEvidence(tenantId: string, companyId: string, userEmail: string): Promise<{ evidence: Omit<SourceItem, 'id'>[] }> {
+  const { data } = await createAdminClient().from('company_briefs').select('created_at, created_by, content, company_brief_evidence(evidence)')
+    .eq('tenant_id', tenantId).eq('company_id', companyId).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (!data) return { evidence: [] };
+  const content = data.content as BriefContent;
+  const ev = (data as any).company_brief_evidence; // en-till-en: objekt (eller lista beroende på klient)
+  const raw = (Array.isArray(ev) ? ev[0] : ev)?.evidence;
+  const all: Evidence[] = Array.isArray(raw) ? raw : [];
+  const mine = all.filter((e) => !e.owner || e.owner === userEmail.toLowerCase());
+  const evidence: Omit<SourceItem, 'id'>[] = mine.map(({ owner: _o, ...e }) => e);
+  if (!all.length || mine.length < all.length) {
+    const lines = [content.headline, ...(content.must_know ?? []), ...(content.relationship ?? []), ...(content.people ?? []).flatMap((p) => p.notes.map((n) => `${p.name}: ${n}`))].filter(Boolean);
+    evidence.push({ kind: 'research', label: 'AI research summary', title: 'Summary of CRM, mailbox, LinkedIn and web', detail: lines.join('\n'), at: data.created_at, url: null, href: null,
+      note: mine.length < all.length ? `Made by ${data.created_by} – partly based on emails in their mailbox, which only they can open` : 'The original sources were not saved with this research',
+      links: (content.web_sources ?? []).map((s) => ({ url: s.url, title: s.title })) });
+  }
+  return { evidence };
 }
 
 /** Hur gammal en research får vara för att återanvändas när ett utkast skrivs. */
@@ -184,7 +240,7 @@ export const BRIEF_REUSE_HOURS = 48;
  */
 export async function ensureBrief(tenantId: string, companyId: string, userEmail: string, opts: { reuseAny?: boolean } = {}) {
   const last = await latestBrief(tenantId, companyId).catch(() => null);
-  const fresh = last && (opts.reuseAny || Date.now() - new Date(last.created_at).getTime() < BRIEF_REUSE_HOURS * 3600e3);
+  const fresh = last && (opts.reuseAny || (Date.now() - new Date(last.created_at).getTime() < BRIEF_REUSE_HOURS * 3600e3 && await hasEvidence(last.id).catch(() => true)));
   if (fresh) return { brief: last, ran: false as const };
   try { return { brief: await buildBrief(tenantId, companyId, userEmail), ran: true as const }; }
   catch (e) { return { brief: last, ran: false as const, error: msg(e) }; }
