@@ -131,15 +131,18 @@ export async function launchOutreach(slug: string, input: {
       .in('status', ['queued', 'invite_pending', 'message_scheduled', 'sending']).limit(1).maybeSingle();
     if (open) return { error: `There is already an active LinkedIn outreach to ${p.full_name}.` };
   }
+  // LinkedIn räknas från när mejlet faktiskt går ut, även om det väntar över en helg eller stoppdagar.
+  let emailAt = Date.now();
   if (sendEmail) {
     const r = await sendDraftEmail(slug, { companyId: p.company_id, contactId: p.id, subject: input.email!.subject, body: input.email!.body, markEmailed: true, mailboxId: input.mailboxId });
     if ('error' in r && r.error) return { error: `Email: ${r.error}` };
+    if ((r as any).scheduled) emailAt = Math.max(emailAt, Date.parse((r as any).send_at));
     done.push((r as any).scheduled ? `email scheduled for ${new Date((r as any).send_at).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'email sent');
   }
   if (sendLi) {
     const l = input.linkedin!;
     const inSequence = rules.queue.mode === 'sequence' && Boolean(sendEmail);
-    const notBefore = inSequence ? new Date(Date.now() + rules.queue.linkedinAfterDays * 86_400_000) : null;
+    const notBefore = inSequence ? new Date(emailAt + rules.queue.linkedinAfterDays * 86_400_000) : null;
     const now = new Date().toISOString();
     const { error } = await createAdminClient().from('linkedin_outreach').insert({
       tenant_id: ctx.tenant.id, company_id: p.company_id, contact_id: p.id, user_email: ctx.email, profile_url: p.linkedin_url,

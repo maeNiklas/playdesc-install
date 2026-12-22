@@ -3,7 +3,7 @@ import { track, trackError, trackWarning } from '@/lib/tenant-jobs';
 import { blockedReason } from './blocklist';
 import { sendMail } from './mailbox';
 import { DEFAULT_HOURS, followUpTime, isWorkingTime, nextSendTime, type SendHours } from './work-hours';
-import { emailQuotaBlock, getSendingSettings, type SendingSettings } from './sending-settings';
+import { emailQuotaBlock, getSendingSettings, swedishDayStart, type SendingSettings } from './sending-settings';
 import { createAdminClient } from './supabase/admin';
 
 /** Utskickstiden för uppföljning "dag N": 08:30 svensk tid N dagar efter basen (första mejlets utskick), aldrig på helg. */
@@ -30,6 +30,11 @@ export async function processDueEmails(limit = 100) {
     const s = await rules(m.tenant_id);
     if (s.paused || !isWorkingTime(new Date(), s.email) || heldSenders.has(`${m.tenant_id}:${m.user_email}`)) { results.held++; continue; }
     if (await emailQuotaBlock(m.tenant_id, m.user_email, s)) { heldSenders.add(`${m.tenant_id}:${m.user_email}`); results.held++; continue; }
+    // Uppföljningar som hållits kvar över stoppdagar går ut en per dag, inte alla på en gång till samma person.
+    if ((m.step ?? 1) > 1 && m.contact_id) {
+      const { count } = await db.from('email_sends').select('id', { count: 'exact', head: true }).eq('tenant_id', m.tenant_id).eq('contact_id', m.contact_id).gte('sent_at', swedishDayStart().toISOString());
+      if (count) { results.held++; continue; }
+    }
     // Lås raden så att den inte skickas två gånger om cron överlappar.
     const { data: locked } = await db.from('scheduled_emails').update({ status: 'sending', attempts: m.attempts + 1 })
       .eq('id', m.id).eq('status', 'scheduled').select('id').maybeSingle();

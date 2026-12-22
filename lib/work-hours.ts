@@ -3,7 +3,8 @@
  * Settings → Sending; skicka då in kundens SendHours. Används både på servern och i webbläsaren.
  */
 export const WORK_TZ = 'Europe/Stockholm';
-export type SendHours = { days: number[]; start: number; end: number };
+/** off = stoppdagar (YYYY-MM-DD, svensk tid → namn) då inget alls skickas. */
+export type SendHours = { days: number[]; start: number; end: number; off?: Record<string, string> };
 export const DEFAULT_HOURS: SendHours = { days: [1, 2, 3, 4, 5], start: 510, end: 1020 };
 export const WORK_START = { h: 8, m: 30 };
 export const WORK_END = { h: 17, m: 0 };
@@ -19,7 +20,7 @@ export function daysLabel(days: number[]) {
   if (d.join() === '0,6') return 'weekends';
   return [...d.filter((x) => x !== 0), ...d.filter((x) => x === 0)].map((x) => DAY_SHORT[x]).join(', ');
 }
-export const hoursLabel = (h: SendHours = DEFAULT_HOURS) => `${daysLabel(h.days)} ${hhmm(h.start)}–${hhmm(h.end)} Swedish time`;
+export const hoursLabel = (h: SendHours = DEFAULT_HOURS) => `${daysLabel(h.days)} ${hhmm(h.start)}–${hhmm(h.end)} Swedish time${h.off && Object.keys(h.off).length ? ', never on days off' : ''}`;
 export const WORK_HOURS_LABEL = hoursLabel(DEFAULT_HOURS);
 
 type Local = { y: number; mo: number; d: number; h: number; mi: number; wd: number };
@@ -44,20 +45,39 @@ function zoned(y: number, mo: number, d: number, h: number, mi: number): Date {
   return new Date(t);
 }
 
-const okDay = (h: SendHours, wd: number) => (h.days.length ? h.days : DEFAULT_HOURS.days).includes(wd);
+/** Dagens datum i svensk tid, YYYY-MM-DD. */
+export const swedishDate = (d: Date = new Date()) => { const l = local(d); return dateKey(l); };
+const dateKey = (l: { y: number; mo: number; d: number }) => `${l.y}-${String(l.mo).padStart(2, '0')}-${String(l.d).padStart(2, '0')}`;
+/** Namnet på stoppdagen om dagen är spärrad för utskick, annars null. */
+export const dayOffName = (off: Record<string, string> | undefined, d: Date = new Date()): string | null => (off ? off[swedishDate(d)] ?? null : null);
+// Så långt framåt letar vi efter en tillåten dag (längsta perioden är ett år).
+const MAX_LOOKAHEAD = 800;
+
+/** Samma klockslag, men flyttat till första dagen som inte är en stoppdag. */
+export function skipDaysOff(at: Date, off: Record<string, string> | undefined): Date {
+  if (!dayOffName(off, at)) return at;
+  const l = local(at);
+  for (let k = 1; k < MAX_LOOKAHEAD; k++) {
+    const t = zoned(l.y, l.mo, l.d + k, l.h, l.mi);
+    if (!dayOffName(off, t)) return t;
+  }
+  return at;
+}
+
+const okDay = (h: SendHours, l: Local) => (h.days.length ? h.days : DEFAULT_HOURS.days).includes(l.wd) && !h.off?.[dateKey(l)];
 
 export function isWorkingTime(now = new Date(), h: SendHours = DEFAULT_HOURS) {
   const l = local(now);
   const mins = l.h * 60 + l.mi;
-  return okDay(h, l.wd) && mins >= h.start && mins < h.end;
+  return okDay(h, l) && mins >= h.start && mins < h.end;
 }
 
 /** Fönstrets start på första tillåtna dag från och med (lokal) dag y-mo-d + offset dagar. */
 function startOfWorkday(y: number, mo: number, d: number, offset: number, h: SendHours): Date {
-  for (let k = 0; k < 14; k++) {
+  for (let k = 0; k < MAX_LOOKAHEAD; k++) {
     const probe = zoned(y, mo, d + offset + k, 12, 0); // mitt på dagen = säker datumrad
     const l = local(probe);
-    if (okDay(h, l.wd)) return zoned(l.y, l.mo, l.d, Math.floor(h.start / 60), h.start % 60);
+    if (okDay(h, l)) return zoned(l.y, l.mo, l.d, Math.floor(h.start / 60), h.start % 60);
   }
   return zoned(y, mo, d + offset, Math.floor(h.start / 60), h.start % 60);
 }
@@ -66,7 +86,7 @@ function startOfWorkday(y: number, mo: number, d: number, offset: number, h: Sen
 export function nextSendTime(now = new Date(), h: SendHours = DEFAULT_HOURS): Date {
   if (isWorkingTime(now, h)) return now;
   const l = local(now);
-  const beforeStart = okDay(h, l.wd) && l.h * 60 + l.mi < h.start;
+  const beforeStart = okDay(h, l) && l.h * 60 + l.mi < h.start;
   return startOfWorkday(l.y, l.mo, l.d, beforeStart ? 0 : 1, h);
 }
 
@@ -74,6 +94,17 @@ export function nextSendTime(now = new Date(), h: SendHours = DEFAULT_HOURS): Da
 export function followUpTime(days: number, base = new Date(), h: SendHours = DEFAULT_HOURS): Date {
   const l = local(base);
   return startOfWorkday(l.y, l.mo, l.d, Math.max(1, Math.round(days)), h);
+}
+
+/** Uppföljningarnas tider i en sekvens (dagar efter basen). Två mejl hamnar aldrig på samma dag, även när helger och stoppdagar skjuter fram dem. */
+export function sequenceTimes(days: number[], base: Date, h: SendHours = DEFAULT_HOURS): Date[] {
+  let prev = base;
+  return days.map((d) => {
+    let t = followUpTime(d, base, h);
+    if (t <= prev) t = followUpTime(1, prev, h);
+    prev = t;
+    return t;
+  });
 }
 
 /** LinkedIn-meddelande efter accepterad förfrågan: "dag 0" = direkt, annars samma klockslag N dagar senare. */

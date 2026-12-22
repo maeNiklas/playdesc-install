@@ -3,7 +3,7 @@ import { createAdminClient } from './supabase/admin';
 import { appOrigin, isConfigured, SUPABASE_ANON_KEY, SUPABASE_URL } from './env';
 
 /** Senaste migreringen i supabase/migrations. Uppdatera när en ny migrering läggs till. */
-export const LATEST_MIGRATION = '0064_email_log.sql';
+export const LATEST_MIGRATION = '0065_days_off.sql';
 
 export type CheckState = 'ok' | 'missing' | 'warn' | 'optional';
 export type Check = { id: string; title: string; state: CheckState; detail: string; help?: string[] };

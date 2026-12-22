@@ -3,13 +3,13 @@ import 'server-only';
 import { blockedReason } from './blocklist';
 import { getLinkup } from './linkup';
 import { createAdminClient } from './supabase/admin';
-import { linkedInSendTime } from './work-hours';
+import { linkedInSendTime, skipDaysOff } from './work-hours';
 import { getLinkedInSettings, inWindow } from './linkedin-queue';
-import { emailSentTo, getSendingSettings } from './sending-settings';
+import { emailSentTo, getSendingSettings, sendingStop } from './sending-settings';
 
 /**
  * Körs av cron var 15:e minut: 1) kollar om väntande kontaktförfrågningar har accepterats och schemalägger
- * meddelandet X dagar efter, 2) skickar meddelanden som är förfallna – dygnet runt, LinkedIn följer inte arbetstid.
+ * meddelandet X dagar efter, 2) skickar meddelanden som är förfallna – dygnet runt (om kunden inte valt annat), men aldrig på stoppdagar.
  */
 export async function processLinkedInOutreach(deadline: number) {
   const db = createAdminClient();
@@ -51,18 +51,20 @@ export async function processLinkedInOutreach(deadline: number) {
 
   {
     const { data: due } = await db.from('linkedin_outreach').select('*').eq('status', 'message_scheduled').lte('message_send_at', now.toISOString()).order('message_send_at').limit(60);
-    const holdCache = new Map<string, boolean>();
-    const held = async (t: string) => {
-      // Paus för alla utskick, eller (om kunden valt det) utanför LinkedIn-fönstret: meddelandet väntar.
+    const holdCache = new Map<string, { stop: boolean; off?: Record<string, string> }>();
+    const held = async (t: string, sendAt: string) => {
+      // Paus för alla utskick, stoppdag eller (om kunden valt det) utanför LinkedIn-fönstret: meddelandet väntar.
       if (!holdCache.has(t)) {
         const [g, s] = await Promise.all([getSendingSettings(t), getLinkedInSettings(t)]);
-        holdCache.set(t, g.paused || (s.followups_in_window && (s.paused || !inWindow(s))));
+        holdCache.set(t, { stop: Boolean(sendingStop(g)) || (s.followups_in_window && (s.paused || !inWindow(s))), off: g.email.off });
       }
-      return holdCache.get(t)!;
+      const h = holdCache.get(t)!;
+      // Skulle ha gått på en stoppdag: samma klockslag första tillåtna dagen, inte vid midnatt.
+      return h.stop || skipDaysOff(new Date(sendAt), h.off) > new Date();
     };
     for (const o of due ?? []) {
       if (Date.now() > deadline) break;
-      if (await held(o.tenant_id)) continue;
+      if (await held(o.tenant_id, o.message_send_at)) continue;
       const { data: locked } = await db.from('linkedin_outreach').update({ status: 'sending', attempts: (o.attempts ?? 0) + 1 }).eq('id', o.id).eq('status', 'message_scheduled').select('id').maybeSingle();
       if (!locked) continue;
       const blocked = o.contact_id ? await blockedReason(o.tenant_id, o.contact_id) : null;

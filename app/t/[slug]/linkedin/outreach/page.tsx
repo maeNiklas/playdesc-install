@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { LinkedInSidebar } from '../../../../components/LinkedInSidebar';
 import { cancelOutreachForm, checkOutreachForm, clearQueue, setQueuePaused } from '../actions';
 import { getLinkedInSettings, hhmm, inWindow, nextWindowOpen, sentToday, startOfToday } from '@/lib/linkedin-queue';
+import { dayOffName, skipDaysOff } from '@/lib/work-hours';
 import { fmtDate, LI_CSS, LI_STATUS, outreachCounts, StatusChip } from '../shared';
 
 export const dynamic = 'force-dynamic';
@@ -35,10 +36,11 @@ export default async function LinkedInOutreach({ params, searchParams }: { param
   const now = new Date();
   const open = inWindow(qs, now);
   const next = qs.next_send_at && new Date(qs.next_send_at) > now ? new Date(qs.next_send_at) : null;
-  const when = (d: Date) => d.toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const when = (d: Date) => d.toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const state = !queued ? { tone: 'off', text: 'The queue is empty.' }
     : qs.paused ? { tone: 'warn', text: 'Paused – nothing is sent until you resume.' }
     : today >= qs.daily_limit ? { tone: 'wait', text: `Today’s limit of ${qs.daily_limit} is reached – continues ${when(nextWindowOpen(qs, new Date(startOfToday(now).getTime() + 25 * 3600_000)))}.` }
+    : dayOffName(qs.off, now) ? { tone: 'wait', text: `Today is a day off (${dayOffName(qs.off, now)}) – nothing is sent. Continues ${when(nextWindowOpen(qs, now))}.` }
     : !open ? { tone: 'wait', text: `Outside sending hours – starts ${when(nextWindowOpen(qs, now))}.` }
     : { tone: 'ok', text: next ? `Sending – next message around ${when(next)} (random pause).` : 'Sending – the next message goes out within a few minutes.' };
   const daysLeft = queued ? Math.ceil(Math.max(0, queued - Math.max(0, qs.daily_limit - today)) / qs.daily_limit) : 0;
@@ -98,7 +100,7 @@ export default async function LinkedInOutreach({ params, searchParams }: { param
                       <td className="muted" style={{ whiteSpace: 'nowrap' }}>{fmtDate(o.connected_at)}</td>
                       <td style={{ minWidth: 220, fontSize: 13 }}>
                         {o.message_sent_at ? <span className="muted">Sent {fmtDate(o.message_sent_at)}</span>
-                          : o.message_send_at ? <span className="muted">Goes out {fmtDate(o.message_send_at)}</span>
+                          : o.message_send_at ? <span className="muted">Goes out {fmtDate(skipDaysOff(new Date(o.message_send_at), qs.off).toISOString())}</span>
                           : o.status === 'queued' ? <span className="muted">Sent from the queue</span>
                           : o.message ? <span className="muted">{o.delay_days} day{o.delay_days === 1 ? '' : 's'} after accept</span> : <span className="muted">No message</span>}
                         {o.message && <details><summary style={{ cursor: 'pointer', fontSize: 12 }}>Show text</summary><div style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{o.message}</div></details>}

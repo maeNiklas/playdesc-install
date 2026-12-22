@@ -1,4 +1,5 @@
 import { getSendingSettings } from '@/lib/sending-settings';
+import { nextSendTime } from '@/lib/work-hours';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getTenantContext } from '@/lib/auth';
 import { getEmailDefaults, getEmailInstructions } from '@/lib/email-settings';
@@ -27,7 +28,7 @@ export default async function DeskPage({ params, searchParams }: { params: Promi
     <div className="app">
       <Sidebar email={ctx.email} isPlatformAdmin={ctx.isPlatformAdmin} memberships={ctx.memberships} tenant={ctx.tenant}
         canManage={ctx.canManage} active={view === 'active' ? 'desk' : view} />
-      <Desk slug={slug} view={view} me={ctx.email} crmLabel={crm ? PROVIDERS[crm.provider].label : null} aiEnabled={Boolean(ai)} linkedinEnabled={integrations.some((i) => i.provider === 'linkupapi')} clayEnabled={integrations.some((i) => i.provider === 'clay')} slackEnabled={integrations.some((i) => i.provider === 'slack')} emailDefaults={emailDefaults} mailboxes={mailboxes.map((m) => ({ id: m.id, address: m.mailbox_address, isDefault: m.is_default }))} instructions={instructions} scheduled={(scheduled ?? []) as any} sensitivity={sensitivity} hours={sending.email}
+      <Desk slug={slug} view={view} me={ctx.email} crmLabel={crm ? PROVIDERS[crm.provider].label : null} aiEnabled={Boolean(ai)} linkedinEnabled={integrations.some((i) => i.provider === 'linkupapi')} clayEnabled={integrations.some((i) => i.provider === 'clay')} slackEnabled={integrations.some((i) => i.provider === 'slack')} emailDefaults={emailDefaults} mailboxes={mailboxes.map((m) => ({ id: m.id, address: m.mailbox_address, isDefault: m.is_default }))} instructions={instructions} scheduled={(scheduled ?? []).map((s) => ({ ...s, send_at: nextSendTime(new Date(s.send_at), sending.email).toISOString() })) as any} sensitivity={sensitivity} hours={sending.email}
         companies={companies} events={events} />
     </div>
   );

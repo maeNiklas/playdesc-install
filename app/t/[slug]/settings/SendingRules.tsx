@@ -23,7 +23,7 @@ function DayPicker({ name, value }: { name: string; value: number[] }) {
   );
 }
 
-export function SendingRules({ slug, v, canManage }: { slug: string; v: SendingRulesView; canManage: boolean }) {
+export function SendingRules({ slug, v, canManage, children }: { slug: string; v: SendingRulesView; canManage: boolean; children?: React.ReactNode }) {
   const [state, action, pending] = useActionState(saveSendingRules.bind(null, slug), null);
   const [paused, setPaused] = useState(v.paused);
   return (
@@ -40,6 +40,8 @@ export function SendingRules({ slug, v, canManage }: { slug: string; v: SendingR
             <label className="sr-switch"><input type="checkbox" name="paused" checked={paused} onChange={(e) => setPaused(e.target.checked)} /><span>Pause all sending</span></label>
           </div>
         </div>
+
+        {children}
 
         <div className="card">
           <h2 style={{ margin: 0 }}>✉ Email</h2>

@@ -846,6 +846,16 @@ a.dir-name:hover { color: var(--accent); }
 .sr-num { width: 80px; }
 .sr-check { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; }
 .sr-li { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; background: #0a66c2; color: #fff; font: 800 12px Arial, sans-serif; vertical-align: 2px; }
+/* Stoppdagar */
+.do-add { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+.do-add label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.do-add input { padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 400; }
+.do-list { display: grid; gap: 6px; margin: 12px 0 0; padding: 0; list-style: none; }
+.do-list li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; }
+.do-hol { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; }
+.do-hol label { display: flex; gap: 9px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; font-size: 13.5px; cursor: pointer; }
+.do-hol label.on { border-color: #2563eb; background: #eff6ff; }
+.do-hol small { display: block; font-size: 12px; }
 .sr-tip { font-size: 12.5px; margin: 12px 0 0; }
 .sr-save { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; position: sticky; bottom: 0; padding: 12px 0; background: linear-gradient(transparent, var(--bg, #fff) 30%); }
 @media (max-width: 640px) { .sr-row { grid-template-columns: 1fr; gap: 6px; } }

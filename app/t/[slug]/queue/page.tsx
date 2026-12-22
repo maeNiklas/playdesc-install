@@ -4,6 +4,7 @@ import { getTenantContext } from '@/lib/auth';
 import { listIntegrations } from '@/lib/integrations';
 import { listMailboxes } from '@/lib/mailbox';
 import { loadQueue, type QueueSort } from '@/lib/outreach-queue';
+import { dayOffName, nextSendTime } from '@/lib/work-hours';
 import { getSendingSettings } from '@/lib/sending-settings';
 import { Sidebar } from '../../../components/Sidebar';
 import { QueueList } from './QueueList';
@@ -17,6 +18,7 @@ export default async function OutreachQueue({ params, searchParams }: { params: 
   const sort: QueueSort = sp.sort === 'latest' ? 'latest' : 'hot';
   const ctx = await getTenantContext(slug);
   const rules = await getSendingSettings(ctx.tenant.id);
+  const dayOff = dayOffName(rules.email.off);
   return (
     <div className="app">
       <Sidebar email={ctx.email} isPlatformAdmin={ctx.isPlatformAdmin} memberships={ctx.memberships} tenant={ctx.tenant} canManage={ctx.canManage} active="queue" />
@@ -39,6 +41,7 @@ export default async function OutreachQueue({ params, searchParams }: { params: 
               <Link href={`/t/${slug}/queue?sort=latest`} role="tab" aria-selected={sort === 'latest'} className={sort === 'latest' ? 'on' : ''}>🕒 Latest</Link>
             </div>
           </div>
+          {dayOff && <div className="notice">Today is a day off ({dayOff}). Nothing goes out today – what you send is queued, and emails go out from {nextSendTime(new Date(), rules.email).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.</div>}
           <Suspense key={sort} fallback={<div className="oq-list">{[0, 1, 2, 3, 4, 5].map((i) => <div key={i} className="oq-row oq-skel"><span /><div><i /><i /></div></div>)}</div>}>
             <Rows slug={slug} sort={sort} tenantId={ctx.tenant.id} email={ctx.email} mode={rules.queue.mode} />
           </Suspense>

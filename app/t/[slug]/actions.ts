@@ -11,7 +11,7 @@ import { getEmailDefaults, getEmailInstructions, instructionsPrompt } from '@/li
 import { distillInstruction, enforceRules } from '@/lib/email-learning';
 import { sendMail } from '@/lib/mailbox';
 import { sendAtForDay } from '@/lib/scheduled';
-import { isWorkingTime, nextSendTime } from '@/lib/work-hours';
+import { isWorkingTime, nextSendTime, sequenceTimes } from '@/lib/work-hours';
 import { emailQuotaBlock, getSendingSettings } from '@/lib/sending-settings';
 import { getTenantContext } from '@/lib/auth';
 import { contextPrompt, getEmailGuide } from '@/lib/context';
@@ -249,13 +249,13 @@ async function validRecipient(tenantId: string, input: MailInput) {
 }
 
 /** Schemalägger ett mejl till dag N kl 08:30 svensk tid (räknat från första mejlets utskick), aldrig på helg. */
-export async function scheduleDraftEmail(slug: string, input: MailInput & { days: number; step?: number; baseAt?: string }) {
+export async function scheduleDraftEmail(slug: string, input: MailInput & { days: number; step?: number; baseAt?: string; at?: string }) {
   const ctx = await getTenantContext(slug);
   const v = await validRecipient(ctx.tenant.id, input);
   if ('error' in v) return { error: v.error };
   const rules = await getSendingSettings(ctx.tenant.id);
   const base = input.baseAt ? new Date(input.baseAt) : nextSendTime(new Date(), rules.email);
-  const q = await queueEmail(ctx.tenant.id, ctx.email, input, v.p, sendAtForDay(Math.max(1, Math.round(input.days)), base, rules.email), input.step ?? null);
+  const q = await queueEmail(ctx.tenant.id, ctx.email, input, v.p, input.at ? nextSendTime(new Date(input.at), rules.email).toISOString() : sendAtForDay(Math.max(1, Math.round(input.days)), base, rules.email), input.step ?? null);
   if ('error' in q) return { error: q.error };
   revalidatePath(`/t/${slug}`, 'layout');
   return { ok: true, id: q.id, send_at: q.send_at };
@@ -273,8 +273,10 @@ export async function sendSequence(slug: string, input: { companyId: string; con
   if ('error' in r1 && r1.error) return { error: r1.error };
   const firstAt: string = (r1 as any).scheduled ? (r1 as any).send_at : new Date().toISOString();
   const scheduled: { step: number; send_at: string }[] = [{ step: first.step, send_at: firstAt }];
-  for (const e of rest) {
-    const r = await scheduleDraftEmail(slug, { companyId: input.companyId, contactId: input.contactId, subject: e.subject, body: e.body, mailboxId: input.mailboxId, days: Math.max(1, e.send_after_days - first.send_after_days), step: e.step, baseAt: firstAt });
+  const { email: hours } = await getSendingSettings((await getTenantContext(slug)).tenant.id);
+  const times = sequenceTimes(rest.map((e) => Math.max(1, e.send_after_days - first.send_after_days)), new Date(firstAt), hours);
+  for (const [i, e] of rest.entries()) {
+    const r = await scheduleDraftEmail(slug, { companyId: input.companyId, contactId: input.contactId, subject: e.subject, body: e.body, mailboxId: input.mailboxId, days: Math.max(1, e.send_after_days - first.send_after_days), step: e.step, at: times[i].toISOString() });
     if ('error' in r && r.error) return { error: `Email 1 was ${(r1 as any).scheduled ? 'queued' : 'sent'}, but email ${e.step} could not be scheduled: ${r.error}` };
     scheduled.push({ step: e.step, send_at: (r as any).send_at });
   }

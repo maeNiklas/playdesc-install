@@ -25,6 +25,8 @@ import { listWebhooks } from '@/lib/webhooks';
 import { TYPE_LABELS } from '@/lib/scoring';
 import { PasswordForm } from './PasswordForm';
 import { SendingRules } from './SendingRules';
+import { DaysOff } from './DaysOff';
+import { swedishDate } from '@/lib/work-hours';
 import { getSendingSettings } from '@/lib/sending-settings';
 import { getLinkedInSettings } from '@/lib/linkedin-queue';
 import { ChannelsCard, MappingCard, MatchingCard, type ChannelStat, type HookForMapping } from './IntakeSettings';
@@ -237,7 +239,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
               start: sendingRules[1].window_start, end: sendingRules[1].window_end, dailyLimit: sendingRules[1].daily_limit,
               minGap: sendingRules[1].min_gap, maxGap: sendingRules[1].max_gap, followupsInWindow: sendingRules[1].followups_in_window, queuePaused: sendingRules[1].paused,
             },
-          }} />}
+          }}><DaysOff slug={slug} canManage={!!ctx.canManage} holidays={sendingRules[0].daysOff.holidays} custom={sendingRules[0].daysOff.custom} today={swedishDate()} /></SendingRules>}
           {tab === 'blocklist' && <DoNotContact slug={slug} entries={blocklist} />}
           {tab === 'calllist' && <div className="card">
             <h2>Call list</h2>

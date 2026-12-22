@@ -13,7 +13,9 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { getAi } from '@/lib/ai';
 import { contextPrompt } from '@/lib/context';
 import { getEmailDefaults, getEmailInstructions, instructionsPrompt } from '@/lib/email-settings';
-import { linkedInSendTime, swedishTime } from '@/lib/work-hours';
+import { linkedInSendTime, skipDaysOff, swedishTime } from '@/lib/work-hours';
+import { getSendingSettings, sendingStop } from '@/lib/sending-settings';
+import { getLinkedInSettings, nextWindowOpen } from '@/lib/linkedin-queue';
 
 const NOT_CONNECTED = 'Connect LinkupAPI under Settings → Integrations first.';
 
@@ -121,6 +123,8 @@ export async function linkedinOutreachState(slug: string, contactId: string) {
   if (!p.linkedin_url) return { error: `${p.full_name} has no LinkedIn URL.` };
   const { data: rows } = await createAdminClient().from('linkedin_outreach').select(OUT_COLS)
     .eq('tenant_id', ctx.tenant.id).eq('contact_id', contactId).order('created_at', { ascending: false }).limit(5);
+  const { off } = (await getSendingSettings(ctx.tenant.id)).email;
+  for (const r of rows ?? []) if (r.status === 'message_scheduled' && r.message_send_at) r.message_send_at = skipDaysOff(new Date(r.message_send_at), off).toISOString();
   let connected: boolean | null = null;
   let checkError: string | null = null;
   try { connected = (await li.getProfile(p.linkedin_url)).connected; } catch (e: any) { checkError = String(e?.message ?? e); await li.fail(e); }
@@ -150,11 +154,14 @@ export async function startLinkedInOutreach(slug: string, contactId: string, inp
   if (open) return { error: 'There is already an active LinkedIn outreach to this person – cancel it first.' };
   const now = new Date();
   const base = { tenant_id: ctx.tenant.id, company_id: p.company_id, contact_id: p.id, user_email: ctx.email, profile_url: p.linkedin_url, invite_note: note || null, message: message || null, delay_days: delay };
+  // Paus eller stoppdag: inget går ut nu, det väntar i stället.
+  const rules = await getSendingSettings(ctx.tenant.id);
+  const stop = sendingStop(rules);
   try {
     const { connected } = await li.getProfile(p.linkedin_url);
     if (connected) {
       if (!message) return { error: `You are already connected with ${p.full_name} – write a message to send.` };
-      if (delay === 0) {
+      if (delay === 0 && !stop) {
         await li.sendMessage(p.linkedin_url, message);
         await db.from('linkedin_outreach').insert({ ...base, status: 'message_sent', connected_at: now.toISOString(), message_sent_at: now.toISOString() });
         await li.ok();
@@ -162,9 +169,18 @@ export async function startLinkedInOutreach(slug: string, contactId: string, inp
         return { ok: `Message sent to ${p.full_name} on LinkedIn.` };
       }
       const at = linkedInSendTime(delay, now);
-      await db.from('linkedin_outreach').insert({ ...base, status: 'message_scheduled', connected_at: now.toISOString(), message_send_at: at.toISOString() });
+      const { error } = await db.from('linkedin_outreach').insert({ ...base, status: 'message_scheduled', connected_at: now.toISOString(), message_send_at: at.toISOString() });
+      if (error) return { error: error.message };
       revalidatePath(`/t/${slug}`, 'layout');
-      return { ok: `Already connected – the message to ${p.full_name} is scheduled for ${swedishTime(at)} (Swedish time).`, send_at: at.toISOString() };
+      if (rules.paused) return { ok: `All sending is paused – the message to ${p.full_name} is saved and goes out once sending is turned on again.` };
+      return { ok: `Already connected – the message to ${p.full_name} is scheduled for ${swedishTime(skipDaysOff(at, rules.email.off))} (Swedish time).`, send_at: at.toISOString() };
+    }
+    if (stop) {
+      const { error } = await db.from('linkedin_outreach').insert({ ...base, status: 'queued', queued_at: now.toISOString() });
+      if (error) return { error: error.message };
+      revalidatePath(`/t/${slug}`, 'layout');
+      const ls = await getLinkedInSettings(ctx.tenant.id);
+      return { ok: `${stop} – the connection request to ${p.full_name} is waiting in the LinkedIn queue${rules.paused || ls.paused ? ' until sending is turned on again' : ` and goes out from ${swedishTime(nextWindowOpen(ls, now))} (Swedish time)`}.` };
     }
     await li.invite(p.linkedin_url, note || null);
     await db.from('linkedin_outreach').insert({ ...base, status: 'invite_pending', invited_at: now.toISOString(), last_checked_at: now.toISOString() });
@@ -208,7 +224,7 @@ export async function checkLinkedInOutreach(slug: string, id: string) {
       ? { status: 'message_scheduled', connected_at: now.toISOString(), last_checked_at: now.toISOString(), message_send_at: at.toISOString() }
       : { status: 'connected', connected_at: now.toISOString(), last_checked_at: now.toISOString() }).eq('id', o.id);
     revalidatePath(`/t/${slug}`, 'layout');
-    return { ok: o.message ? `Accepted! The message is scheduled for ${swedishTime(at)} (Swedish time).` : 'Accepted!' };
+    return { ok: o.message ? `Accepted! The message is scheduled for ${swedishTime(skipDaysOff(at, (await getSendingSettings(ctx.tenant.id)).email.off))} (Swedish time).` : 'Accepted!' };
   } catch (e) {
     await li.fail(e);
     return { error: String((e as any)?.message ?? e) };

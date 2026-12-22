@@ -1,3 +1,5 @@
+import { getSendingSettings } from '@/lib/sending-settings';
+import { skipDaysOff } from '@/lib/work-hours';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { syncNewConnections, profileKey } from '@/lib/linkedin-connections';
@@ -86,6 +88,7 @@ async function Feed({ slug, tenantId: t, canManage, f, cursor }: { slug: string;
   // Inkorgen och kontaktsynken hämtas från LinkedIn samtidigt.
   const inboxP = wantMsgs && li?.accountId ? li.listInbox({ count: 30, cursor: cursor ?? null, unreadOnly: f === 'unread' }).catch((e) => { liError = String(e?.message ?? e).slice(0, 200); return null; }) : Promise.resolve(null);
   if (li?.accountId && !cursor) await Promise.race([syncNewConnections(t, 2 * 60_000).catch(() => null), new Promise((r) => setTimeout(r, 8000))]);
+  const off = (await getSendingSettings(t)).email.off;
   const [inbox, accRes, connRes] = await Promise.all([
     inboxP,
     wantAcc && !cursor
@@ -167,7 +170,7 @@ async function Feed({ slug, tenantId: t, canManage, f, cursor }: { slug: string;
                     <span className="ib-text">
                       <StatusChip status={it.a.status} />{' '}
                       {it.a.status === 'message_sent' ? 'Your follow-up message has been sent.'
-                        : it.a.status === 'message_scheduled' && it.a.message_send_at ? `Your message goes out ${new Date(it.a.message_send_at).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`
+                        : it.a.status === 'message_scheduled' && it.a.message_send_at ? `Your message goes out ${skipDaysOff(new Date(it.a.message_send_at), off).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.`
                         : it.a.status === 'connected' ? 'No message scheduled – a good time to write one.' : ''}
                     </span>
                   </span>

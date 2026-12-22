@@ -9,7 +9,7 @@ import { cancelLinkedInOutreach, checkLinkedInOutreach, draftLinkedInTexts, link
 type Row = { id: string; status: string; invite_note: string | null; message: string | null; delay_days: number; invited_at: string | null; connected_at: string | null; message_send_at: string | null; message_sent_at: string | null; error: string | null; created_at: string };
 const when = (d: string | null) => (d ? new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 const STATUS: Record<string, string> = {
-  invite_pending: 'Connection request sent – waiting for them to accept', message_scheduled: 'Message scheduled', sending: 'Sending message…',
+  queued: 'Waiting in the LinkedIn queue', invite_pending: 'Connection request sent – waiting for them to accept', message_scheduled: 'Message scheduled', sending: 'Sending message…',
   message_sent: 'Message sent', connected: 'Connected', expired: 'Request not accepted within 30 days', cancelled: 'Cancelled', failed: 'Failed',
 };
 
@@ -97,7 +97,7 @@ export function LinkedInOutreach({ slug, contactId, name, aiEnabled }: { slug: s
               </div>
               <div className="acts">
                 {r.status === 'invite_pending' && <button className="btn" disabled={busy === 'check'} onClick={() => check(r.id)}>{busy === 'check' ? 'Checking…' : 'Check now'}</button>}
-                {['invite_pending', 'message_scheduled'].includes(r.status) && <button className="btn ghost" onClick={() => cancel(r.id)}>Cancel</button>}
+                {['queued', 'invite_pending', 'message_scheduled'].includes(r.status) && <button className="btn ghost" onClick={() => cancel(r.id)}>Cancel</button>}
               </div>
             </li>
           ))}

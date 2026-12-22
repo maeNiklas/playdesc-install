@@ -1,3 +1,5 @@
+import { getSendingSettings } from '@/lib/sending-settings';
+import { nextSendTime } from '@/lib/work-hours';
 import { getTenantContext } from '@/lib/auth';
 import { configuredProviders, listMailboxes, MAIL_PROVIDERS, type MailProvider } from '@/lib/mailbox';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -12,11 +14,12 @@ export default async function MailboxPage({ params, searchParams }: { params: Pr
   const { slug } = await params;
   const sp = await searchParams;
   const ctx = await getTenantContext(slug);
-  const [boxes, { data: sends }, { data: queued }] = await Promise.all([
+  const [boxes, { data: sends }, { data: queued }, sending] = await Promise.all([
     listMailboxes(ctx.email),
     createAdminClient().from('email_sends').select('id, to_email, from_address, subject, sent_at, company_id').eq('tenant_id', ctx.tenant.id).eq('user_email', ctx.email).order('sent_at', { ascending: false }).limit(20),
     createAdminClient().from('scheduled_emails').select('id, to_email, subject, send_at, status, error, step, company_id')
       .eq('tenant_id', ctx.tenant.id).eq('user_email', ctx.email).in('status', ['scheduled', 'failed']).order('send_at').limit(50),
+    getSendingSettings(ctx.tenant.id),
   ]);
   const available = configuredProviders();
   return (
@@ -84,7 +87,7 @@ export default async function MailboxPage({ params, searchParams }: { params: Pr
                 <tbody>
                   {queued!.map((q) => (
                     <tr key={q.id}>
-                      <td style={{ whiteSpace: 'nowrap' }}>{q.status === 'failed' ? <span className="err-text" title={q.error ?? undefined}>Failed</span> : new Date(q.send_at).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{q.status === 'failed' ? <span className="err-text" title={q.error ?? undefined}>Failed</span> : nextSendTime(new Date(q.send_at), sending.email).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
                       <td>{q.company_id ? <a href={`/t/${slug}/companies/${q.company_id}`}>{q.to_email}</a> : q.to_email}</td>
                       <td>{q.step ? `Email ${q.step}: ` : ''}{q.subject}{q.status === 'failed' && q.error && <div className="err-text" style={{ fontSize: 12 }}>{q.error}</div>}</td>
                       <td>{q.status === 'scheduled' && <form action={cancelScheduled.bind(null, slug, q.id)}><button className="btn">Cancel</button></form>}</td>

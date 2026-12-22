@@ -1,6 +1,7 @@
 'use server';
 
 import { getTenantContext } from '@/lib/auth';
+import { getSendingSettings, sendingStop } from '@/lib/sending-settings';
 import { getLinkup, type LinkedInMessage } from '@/lib/linkup';
 
 /** Hämtar en LinkedIn-konversation för inboxen. Markerar den inte som läst på LinkedIn. */
@@ -21,6 +22,8 @@ export async function sendReply(slug: string, conversationId: string, text: stri
   const body = String(text ?? '').trim();
   if (!body) return { error: 'Write a reply first.' };
   if (body.length > 8000) return { error: 'The reply is too long (max 8,000 characters).' };
+  const stop = sendingStop(await getSendingSettings(ctx.tenant.id));
+  if (stop) return { error: `Not sent. ${stop}, so nothing leaves playdesc. Change it under Settings → Sending rules, or reply directly on LinkedIn.` };
   const li = await getLinkup(ctx.tenant.id);
   if (!li?.accountId) return { error: 'LinkedIn is not connected. Connect it under Settings → Integrations.' };
   try {

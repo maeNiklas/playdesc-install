@@ -11,6 +11,8 @@ import { getIntegrationWithSecret, PROVIDERS, type Provider } from '@/lib/integr
 import { createMcpToken, revokeMcpToken } from '@/lib/mcp/tokens';
 import { createWebhook, deleteWebhook, rotateWebhook, updateWebhook } from '@/lib/webhooks';
 import { getTenantContext } from '@/lib/auth';
+import { HOLIDAYS } from '@/lib/holidays';
+import { swedishDate } from '@/lib/work-hours';
 import { cleanDays, cleanLanguage, cleanSteps } from '@/lib/email-prefs';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { resolveLinkupAccount } from '@/lib/linkup';
@@ -544,6 +546,40 @@ export async function saveSendingRules(slug: string, _prev: { ok?: string; error
   if (a.error || b.error) return { error: (a.error ?? b.error)!.message };
   revalidatePath(`/t/${slug}`, 'layout');
   return { ok: 'Sending rules saved – they apply from the next send.' };
+}
+
+/** Stoppdagar: egna dagar/perioder och valda helgdagar. Sparas direkt och gäller från nästa utskick. */
+export async function addDayOff(slug: string, input: { from: string; to?: string; label?: string }): Promise<{ error?: string }> {
+  const ctx = await getTenantContext(slug);
+  if (!ctx.canManage) return { error: 'Only admins can change the sending rules.' };
+  const from = String(input.from ?? ''), to = String(input.to || from);
+  const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d));
+  if (!valid(from) || !valid(to)) return { error: 'Choose a date.' };
+  if (to < from) return { error: 'The last day must be on or after the first day.' };
+  if (to < swedishDate()) return { error: 'That day has already passed.' };
+  if (Date.parse(to) - Date.parse(from) > 366 * 86_400_000) return { error: 'A period can be at most one year.' };
+  const { error } = await createAdminClient().from('sending_days_off').insert({ tenant_id: ctx.tenant.id, from_date: from, to_date: to, label: String(input.label ?? '').trim().slice(0, 80) || null, created_by: ctx.email });
+  if (error) return { error: error.message };
+  revalidatePath(`/t/${slug}`, 'layout');
+  return {};
+}
+export async function removeDayOff(slug: string, id: string): Promise<{ error?: string }> {
+  const ctx = await getTenantContext(slug);
+  if (!ctx.canManage) return { error: 'Only admins can change the sending rules.' };
+  const { error } = await createAdminClient().from('sending_days_off').delete().eq('tenant_id', ctx.tenant.id).eq('id', id);
+  if (error) return { error: error.message };
+  revalidatePath(`/t/${slug}`, 'layout');
+  return {};
+}
+export async function setHolidaysOff(slug: string, keys: string[]): Promise<{ error?: string }> {
+  const ctx = await getTenantContext(slug);
+  if (!ctx.canManage) return { error: 'Only admins can change the sending rules.' };
+  const { error } = await createAdminClient().from('sending_settings').upsert({
+    tenant_id: ctx.tenant.id, holidays_off: HOLIDAYS.map((h) => h.key).filter((k) => keys.includes(k)), updated_by: ctx.email, updated_at: new Date().toISOString(),
+  }, { onConflict: 'tenant_id' });
+  if (error) return { error: error.message };
+  revalidatePath(`/t/${slug}`, 'layout');
+  return {};
 }
 
 /** Hämtar de modeller den kopplade nyckeln har tillgång till, direkt från OpenAI/Anthropic. Bara textmodeller som kan skriva svar. */

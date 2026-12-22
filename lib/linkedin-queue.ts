@@ -3,7 +3,7 @@ import { blockedReason } from './blocklist';
 import { getLinkup } from './linkup';
 import { createAdminClient } from './supabase/admin';
 import { track, trackError, trackWarning } from './tenant-jobs';
-import { WORK_TZ } from './work-hours';
+import { dayOffName, WORK_TZ } from './work-hours';
 import { emailSentTo, getSendingSettings } from './sending-settings';
 
 export type LinkedInSettings = {
@@ -13,6 +13,8 @@ export type LinkedInSettings = {
   days: number[] | null;
   /** Om meddelanden efter accepterad förfrågan också ska följa tidsfönstret. */
   followups_in_window: boolean;
+  /** Stoppdagar (datum → namn), gemensamma med mejlen. */
+  off?: Record<string, string>;
 };
 export const DEFAULT_LI_SETTINGS: LinkedInSettings = {
   daily_limit: 30, window_start: 480, window_end: 990, min_gap: 8, max_gap: 22, weekdays_only: true, paused: false, next_send_at: null, days: null, followups_in_window: false,
@@ -20,8 +22,9 @@ export const DEFAULT_LI_SETTINGS: LinkedInSettings = {
 export const MAX_DAILY_LIMIT = 80;
 
 export async function getLinkedInSettings(tenantId: string): Promise<LinkedInSettings> {
-  const { data } = await createAdminClient().from('linkedin_settings').select('daily_limit, window_start, window_end, min_gap, max_gap, weekdays_only, paused, next_send_at, days, followups_in_window').eq('tenant_id', tenantId).maybeSingle();
-  return { ...DEFAULT_LI_SETTINGS, ...(data ?? {}) };
+  const [{ data, error }, sending] = await Promise.all([createAdminClient().from('linkedin_settings').select('daily_limit, window_start, window_end, min_gap, max_gap, weekdays_only, paused, next_send_at, days, followups_in_window').eq('tenant_id', tenantId).maybeSingle(), getSendingSettings(tenantId)]);
+  if (error) throw new Error(`Could not read the LinkedIn sending rules: ${error.message}`);
+  return { ...DEFAULT_LI_SETTINGS, ...(data ?? {}), off: sending.email.off };
 }
 
 export const hhmm = (mins: number) => `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
@@ -45,7 +48,7 @@ const okDay = (s: LinkedInSettings, wd: number) => (s.days?.length ? s.days.incl
 
 export function inWindow(s: LinkedInSettings, now = new Date()) {
   const l = local(now);
-  return okDay(s, l.wd) && l.mins >= s.window_start && l.mins < s.window_end;
+  return okDay(s, l.wd) && !dayOffName(s.off, now) && l.mins >= s.window_start && l.mins < s.window_end;
 }
 /** Början på dagens (svenska) dygn i UTC – för dygnstaket. */
 export function startOfToday(now = new Date()) {
@@ -56,11 +59,11 @@ export function startOfToday(now = new Date()) {
 export function nextWindowOpen(s: LinkedInSettings, now = new Date()) {
   if (inWindow(s, now)) return now;
   const l = local(now);
-  for (let k = 0; k < 8; k++) {
+  for (let k = 0; k < 800; k++) {
     const probe = zoned(l.y, l.mo, l.d + k, 720);
     const pl = local(probe);
     const open = zoned(pl.y, pl.mo, pl.d, s.window_start);
-    if (okDay(s, pl.wd) && open > now) return open;
+    if (okDay(s, pl.wd) && !dayOffName(s.off, probe) && open > now) return open;
   }
   return now;
 }
@@ -133,7 +136,9 @@ export async function processLinkedInQueue(deadline: number) {
       const at = new Date().toISOString();
       // Texter som hänvisar till mejlet används bara om mejlet faktiskt har gått ut – annars reservversionen.
       const noEmail = (o.message_no_email || o.invite_note_no_email) && !(await emailSentTo(t, o.contact_id));
-      if (connected) {
+      if (connected && !o.message) {
+        await db.from('linkedin_outreach').update({ status: 'connected', connected_at: at, error: null }).eq('id', o.id);
+      } else if (connected) {
         await li.sendMessage(o.profile_url, noEmail && o.message_no_email ? o.message_no_email : o.message);
         await db.from('linkedin_outreach').update({ status: 'message_sent', connected_at: at, message_sent_at: at, error: null }).eq('id', o.id);
         res.sent++; track(t, 'linkedin_sent');

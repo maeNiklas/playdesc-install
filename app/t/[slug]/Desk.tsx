@@ -18,7 +18,7 @@ import {
 } from '@/lib/desk';
 import { EMAIL_LANGUAGES, MAX_DAYS_BETWEEN, MAX_SEQUENCE_STEPS, type EmailDefaults, type EmailInstruction } from '@/lib/email-prefs';
 import { FIT_COLOR, FIT_LABEL, FitRing } from '../../components/FitRing';
-import { DEFAULT_HOURS, followUpTime, hhmm, hoursLabel, isWorkingTime, nextSendTime, type SendHours } from '@/lib/work-hours';
+import { DEFAULT_HOURS, dayOffName, followUpTime, hhmm, hoursLabel, isWorkingTime, nextSendTime, sequenceTimes, type SendHours } from '@/lib/work-hours';
 import { passesSensitivity, SENSITIVITY, type SensitivityLevel } from '@/lib/sensitivity';
 import { MessageFocus } from '../../components/MessageFocus';
 import { ResearchNote, shareResearch, type ResearchInfo } from '../../components/ResearchNote';
@@ -30,6 +30,8 @@ type MailboxRef = { id: string; address: string; isDefault: boolean };
 export type ScheduledRef = { id: string; contact_id: string | null; step: number | null; subject: string; send_at: string; user_email: string };
 /** Samma regel som servern: dag N kl 08:30 svensk tid räknat från första utskicket, aldrig på helg. */
 const dayToDate = (days: number, h: SendHours) => followUpTime(days, nextSendTime(new Date(), h), h);
+/** Varför mejlet väntar: stoppdag eller utanför tiderna. */
+const waitReason = (h: SendHours) => { const d = dayOffName(h.off); return d ? `Today is a day off (${d})` : 'Outside working hours'; };
 const fmtWhen = (d: Date | string) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const VIEW_TITLE: Record<View, string> = { active: 'Opportunity Desk', hot: 'Hot companies', handled: 'Handled' };
 
@@ -437,7 +439,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
     if (!person?.email) return onError('This person has no email address.');
     const later = !isWorkingTime(new Date(), hours);
     if (!window.confirm(later
-      ? `It's outside working hours (${hoursLabel(hours)}).\n\nEmail ${e.step} to ${person.full_name} <${person.email}> will be sent automatically from ${mailbox} on ${fmtWhen(nextSendTime(new Date(), hours))}.`
+      ? `${waitReason(hours)}. Emails go out ${hoursLabel(hours)}.\n\nEmail ${e.step} to ${person.full_name} <${person.email}> will be sent automatically from ${mailbox} on ${fmtWhen(nextSendTime(new Date(), hours))}.`
       : `Send email ${e.step} to ${person.full_name} <${person.email}> from ${mailbox}?`)) return;
     setSending(i);
     const res = await sendDraftEmail(slug, { companyId: c.id, contactId: person.id, subject: e.subject, body: e.body, markEmailed: e.step === 1, mailboxId: fromId || null });
@@ -460,7 +462,9 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
   async function sendAll() {
     if (!drafts || !person?.email) return;
     const firstWhen = isWorkingTime(new Date(), hours) ? 'now' : fmtWhen(nextSendTime(new Date(), hours));
-    const plan = drafts.map((e, i) => `Email ${e.step}: ${i === 0 || e.send_after_days === 0 ? firstWhen : fmtWhen(dayToDate(e.send_after_days - drafts[0].send_after_days, hours))}`).join('\n');
+    const order = [...drafts].sort((a, b) => a.send_after_days - b.send_after_days);
+    const times = sequenceTimes(order.slice(1).map((e) => Math.max(1, e.send_after_days - order[0].send_after_days)), nextSendTime(new Date(), hours), hours);
+    const plan = order.map((e, i) => `Email ${e.step}: ${i === 0 ? firstWhen : fmtWhen(times[i - 1])}`).join('\n');
     if (!window.confirm(`${firstWhen === 'now' ? 'Send' : 'Queue'} the sequence to ${person.full_name} <${person.email}> from ${mailbox}?\n\n${plan}\n\nEmails only go out ${hoursLabel(hours)}. Follow-ups are sent automatically – cancel them here if ${person.full_name.split(' ')[0]} replies.`)) return;
     setSending(-1);
     const res = await sendSequence(slug, { companyId: c.id, contactId: person.id, mailboxId: fromId || null, emails: drafts });
@@ -617,7 +621,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
       )}
       {drafts && mailbox && person?.email && drafts.length > 1 && (
         <div className="sched-bar">
-          <span className="muted" style={{ fontSize: 12 }}>{isWorkingTime(new Date(), hours) ? 'Email 1 is sent now' : `Outside working hours – email 1 goes out ${fmtWhen(nextSendTime(new Date(), hours))}`}; follow-ups go out automatically at {hhmm(hours.start)} (Swedish time) on their day. Emails are only sent {hoursLabel(hours)}.</span>
+          <span className="muted" style={{ fontSize: 12 }}>{isWorkingTime(new Date(), hours) ? 'Email 1 is sent now' : `${waitReason(hours)} – email 1 goes out ${fmtWhen(nextSendTime(new Date(), hours))}`}; follow-ups go out automatically at {hhmm(hours.start)} (Swedish time) on their day. Emails are only sent {hoursLabel(hours)}.</span>
           <button className="btn-primary" onClick={sendAll} disabled={sending !== null || Object.keys(sentSteps).length > 0}>{sending === -1 ? 'Sending…' : isWorkingTime(new Date(), hours) ? '✉ Send sequence' : '⏱ Queue sequence'}</button>
         </div>
       )}
