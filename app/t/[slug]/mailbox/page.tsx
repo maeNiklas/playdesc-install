@@ -97,6 +97,7 @@ export default async function MailboxPage({ params, searchParams }: { params: Pr
           {(sends?.length ?? 0) > 0 && (
             <div className="card">
               <h2>Recently sent from playdesc</h2>
+              <p className="muted" style={{ margin: 0 }}>Your 20 latest. <a href={`/t/${slug}/emails`}>See all sent emails, with text and replies →</a></p>
               <table className="plain">
                 <thead><tr><th>Sent</th><th>From</th><th>To</th><th>Subject</th></tr></thead>
                 <tbody>

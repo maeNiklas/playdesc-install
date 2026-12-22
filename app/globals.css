@@ -1000,3 +1000,8 @@ a.dir-name:hover { color: var(--accent); }
 .mf-tabs button { border: 1px solid var(--line); background: #fff; color: #374151; border-radius: 10px; padding: 10px 16px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .mf-tabs button.on { background: #111827; color: #fff; border-color: #111827; }
 .mf-tabs small { font-weight: 400; opacity: .75; margin-left: 6px; }
+
+/* Sent emails */
+.sent-open { text-align: left; padding: 0; }
+.sent-date { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.slog-filters .sent-date input { flex: 0 0 auto; }

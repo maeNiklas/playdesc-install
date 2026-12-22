@@ -11,7 +11,7 @@ type Props = {
   memberships: Membership[];
   tenant?: TenantRef;
   canManage?: boolean;
-  active: 'home' | 'desk' | 'hot' | 'handled' | 'companies' | 'contacts' | 'context' | 'source' | 'mailbox' | 'settings' | 'admin' | 'setup' | 'signal-log' | 'incoming' | 'signal-sourcing' | 'queue';
+  active: 'home' | 'desk' | 'hot' | 'handled' | 'companies' | 'contacts' | 'context' | 'source' | 'mailbox' | 'settings' | 'admin' | 'setup' | 'signal-log' | 'incoming' | 'signal-sourcing' | 'queue' | 'emails';
 };
 
 export function Sidebar({ email, isPlatformAdmin, memberships, tenant, canManage, active }: Props) {
@@ -43,6 +43,7 @@ export function Sidebar({ email, isPlatformAdmin, memberships, tenant, canManage
             <div className="navlabel" style={{ paddingTop: 10 }}>Signals</div>
             {item('desk', base, '#e5484d', 'O', 'Opportunity Desk')}
             {item('queue', `${base}/queue`, '#db2777', 'Q', 'Outreach queue')}
+            {item('emails', `${base}/emails`, '#be185d', '✉', 'Sent emails')}
             {item('hot', `${base}?view=hot`, '#f59e0b', 'H', 'Hot companies')}
             {item('handled', `${base}?view=handled`, '#22a06b', '✓', 'Handled')}
             {item('incoming', `${base}/incoming`, '#2563eb', 'I', 'Incoming signals')}

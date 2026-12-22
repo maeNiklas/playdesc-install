@@ -212,3 +212,48 @@ export async function searchMail(userEmail: string, terms: { domain?: string | n
   hits.sort((a, b) => b.date.localeCompare(a.date));
   return { hits: hits.slice(0, max), errors, mailboxes: boxes.length };
 }
+
+type GmailPart = { mimeType?: string; body?: { data?: string }; parts?: GmailPart[] };
+const gmailPart = (p: GmailPart | undefined, mime: string): string | null => {
+  if (!p) return null;
+  if (p.mimeType === mime && p.body?.data) return Buffer.from(p.body.data, 'base64url').toString('utf8');
+  for (const c of p.parts ?? []) { const t = gmailPart(c, mime); if (t) return t; }
+  return null;
+};
+const htmlToText = (h: string) => h.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|li|tr)>/gi, '\n').replace(/<[^>]+>/g, '')
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+
+/** Hämtar texten i ett mejl som skickats härifrån, ur användarens egen Skickat-mapp. Texten sparas aldrig hos oss. */
+export async function readSentMail(userEmail: string, m: { from: string | null; to: string; subject: string | null; sentAt: string; provider: string; id: string | null }): Promise<{ text: string; url: string | null }> {
+  const boxes = (await listMailboxes(userEmail)).filter((b) => b.provider === m.provider && (!m.from || b.mailbox_address.toLowerCase() === m.from.toLowerCase()));
+  if (!boxes.length) throw new Error(`The mailbox ${m.from ?? 'this email was sent from'} is no longer connected. Connect it again under “My mailbox” to read the email here.`);
+  const denied = 'No read access – reconnect the mailbox under “My mailbox” to read sent emails here.';
+  const gone = 'The email is no longer in the mailbox it was sent from.';
+  let problem = gone;
+  for (const b of boxes) {
+    const { provider, token, address } = await accessToken(userEmail, b.id);
+    const headers = { Authorization: `Bearer ${token}`, Prefer: 'outlook.body-content-type="text"' };
+    if (provider === 'google') {
+      if (!m.id) continue;
+      const r = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(m.id)}?format=full`, { headers: { Authorization: headers.Authorization }, cache: 'no-store' });
+      if (r.status === 403) { problem = denied; continue; }
+      if (r.status === 404) continue;
+      if (!r.ok) throw new Error(`Gmail ${r.status}`);
+      const d = await r.json();
+      const html = gmailPart(d.payload, 'text/html');
+      return { text: (gmailPart(d.payload, 'text/plain') ?? (html ? htmlToText(html) : '')).trim(), url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(address)}#all/${m.id}` };
+    }
+    // Outlook ger inget id vid utskick – hitta mejlet på tid, mottagare och ämne.
+    const at = Date.parse(m.sentAt), iso = (ms: number) => new Date(ms).toISOString();
+    const q = new URLSearchParams({ $filter: `sentDateTime ge ${iso(at - 15 * 60_000)} and sentDateTime le ${iso(at + 15 * 60_000)}`, $top: '50', $select: 'subject,toRecipients,sentDateTime,body,webLink' });
+    const r = await fetch(`https://graph.microsoft.com/v1.0/me/mailFolders/sentitems/messages?${q}`, { headers, cache: 'no-store' });
+    if (r.status === 401 || r.status === 403) { problem = denied; continue; }
+    if (!r.ok) throw new Error(`Outlook ${r.status}`);
+    const d = await r.json();
+    const hit = (d.value ?? []).filter((x: any) => (x.toRecipients ?? []).some((t: any) => String(t.emailAddress?.address ?? '').toLowerCase() === m.to.toLowerCase())
+      && String(x.subject ?? '').trim() === (m.subject ?? '').trim())
+      .sort((a: any, c: any) => Math.abs(Date.parse(a.sentDateTime) - at) - Math.abs(Date.parse(c.sentDateTime) - at))[0];
+    if (hit) return { text: String(hit.body?.content ?? '').trim(), url: hit.webLink ?? null };
+  }
+  throw new Error(problem);
+}
