@@ -58,17 +58,20 @@ export async function processDueEmails(limit = 100) {
       else { results.retried++; track(m.tenant_id, 'emails_retried'); trackWarning(m.tenant_id, `Email to ${m.to_email} will be retried: ${err}`); }
     }
   }
-  await purgeEmailTexts();
-  return results;
+  const texts = await purgeEmailTexts();
+  return { ...results, texts };
 }
 
 /** Integritetspolicyn: texten sparas inte efter utskick, och högst 30 dagar för mejl som avbrutits eller misslyckats. */
 async function purgeEmailTexts() {
   const db = createAdminClient();
   const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const results = await Promise.all([
+  const done = await Promise.all([
     db.from('scheduled_emails').update({ body: '' }).eq('status', 'sent').neq('body', ''),
     db.from('scheduled_emails').update({ body: '' }).in('status', ['cancelled', 'failed']).neq('body', '').lt('send_at', old),
   ]);
-  for (const r of results) if (r.error) console.error('purge email texts', r.error.message);
+  // Kontroll: ligger någon skickad text kvar ska jobbet visa fel under System health och larma.
+  const { count, error } = await db.from('scheduled_emails').select('id', { count: 'exact', head: true }).eq('status', 'sent').neq('body', '');
+  const problem = done.find((d) => d.error)?.error?.message ?? error?.message ?? (count === 0 ? null : `${count ?? 'unknown number of'} sent email texts were not deleted`);
+  return problem ? { remaining: count, error: `Deleting email texts: ${problem}` } : { remaining: 0 };
 }
