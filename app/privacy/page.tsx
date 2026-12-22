@@ -109,8 +109,8 @@ export default function PrivacyPage() {
             <td>Contract / legitimate interest (Art. 6(1)(b) and (f))</td>
           </tr>
           <tr>
-            <td>Connected mailbox address and access tokens; a log of emails you send through playdesc (sender, recipient, subject, time)</td>
-            <td>Send emails from your own mailbox when you click “Send”, and show you what has been sent</td>
+            <td>Connected mailbox address and access tokens; a log of emails you send through playdesc (sender, recipient, subject, time, and whether and when you got a reply); short excerpts of emails as described in section 5</td>
+            <td>Send emails from your own mailbox when you send or schedule them, show you what has been sent and who has replied, and take earlier contact into account when you write</td>
             <td>Contract (Art. 6(1)(b)) – you choose to connect a mailbox and can disconnect at any time</td>
           </tr>
           <tr>
@@ -146,13 +146,33 @@ export default function PrivacyPage() {
       </ul>
 
       <h2 id="mailbox">5. Connected mailboxes (Google Gmail and Microsoft 365)</h2>
-      <p>Users can choose to connect one or more mailboxes to send emails they have written in playdesc from their own address, and to let playdesc look up earlier email contact with a company before they reach out.</p>
+      <p>Users can choose to connect one or more mailboxes to send emails they have written in playdesc from their own address, and to let playdesc look up earlier email contact with a company and see who has replied.</p>
       <ul>
-        <li><b>Permissions requested:</b> Google <code>gmail.send</code> (send email on your behalf) and <code>gmail.readonly</code> (look up earlier emails with a company), plus your basic profile and email address (<code>openid</code>, <code>email</code>); Microsoft <code>Mail.Send</code>, <code>Mail.Read</code>, <code>User.Read</code>, <code>offline_access</code>, <code>openid</code> and <code>email</code>.</li>
-        <li><b>Reading:</b> playdesc only searches your mailbox when you click “Check everything before contact” on a company, and then only for messages to or from that company’s domain or its saved contacts. Sender, recipient, date, subject and a short snippet of up to 15 matching messages are sent to the AI provider your company connected (OpenAI or Anthropic) to write a summary. The messages themselves are not stored; only the resulting summary is saved on the company so your team can see it. playdesc never deletes or changes messages and does not access your contacts or calendar.</li>
-        <li><b>When we send:</b> only when you click “Send” on a specific email and confirm. Emails are sent to the recipient you chose and appear in your own Sent folder.</li>
-        <li><b>What we store:</b> the connected email address, encrypted OAuth tokens and a log of sent emails (sender, recipient, subject and time). We do not keep a copy of the email body after it has been sent.</li>
-        <li><b>Disconnecting:</b> you can disconnect a mailbox at any time under “My mailbox”, which immediately deletes its tokens from our database. You can also revoke access in your Google Account (myaccount.google.com/permissions) or Microsoft account settings.</li>
+        <li><b>Permissions requested:</b> Google <code>gmail.send</code> (send email on your behalf) and <code>gmail.readonly</code> (look up earlier emails with a company, find replies and open emails you have sent), plus your basic profile and email address (<code>openid</code>, <code>email</code>); Microsoft <code>Mail.Send</code>, <code>Mail.Read</code>, <code>User.Read</code>, <code>offline_access</code>, <code>openid</code> and <code>email</code>.</li>
+        <li>
+          <b>Reading:</b> playdesc reads your mailbox only in these three cases:
+          <ul>
+            <li><b>Research before contact.</b> When you click “Check everything before contact”, sync a person in the Outreach queue, or ask playdesc to write an email or LinkedIn message, we search for messages to or from that company’s domain or its saved contacts. Sender, recipient, date, subject and a short excerpt of up to 15 matching messages are used.</li>
+            <li><b>Replies.</b> For 30 days after you send an email through playdesc, we automatically check your mailbox, at most every three hours per email, for a reply from the person you wrote to.</li>
+            <li><b>Opening a sent email.</b> When you open an email under “Sent emails”, its text is read from your mailbox and shown to you. We do not save it.</li>
+          </ul>
+          playdesc never deletes or changes messages and does not access your contacts or calendar.
+        </li>
+        <li><b>AI:</b> the information found in the research step is sent to an AI provider (see section 7) to write a summary, draft your message and show which source each statement comes from. Replies and emails you open under “Sent emails” are not sent to AI providers.</li>
+        <li><b>When we send:</b> only emails that you have chosen to send or schedule. Scheduled emails and the follow-ups in a sequence you have started are sent automatically at the planned time, and you can cancel them until then. Emails are sent to the recipient you chose and appear in your own Sent folder.</li>
+        <li>
+          <b>What we store:</b>
+          <ul>
+            <li>the connected email address and encrypted OAuth tokens;</li>
+            <li>a log of sent emails (sender, recipient, subject and time), which your colleagues in the same workspace can see;</li>
+            <li>the text of scheduled emails until they are sent. It is then deleted from our database. If an email is cancelled or cannot be sent, the text is deleted within 30 days after the planned time;</li>
+            <li>the research summary, which is saved on the company so that your team can see it;</li>
+            <li>sender, recipient, date, subject and a short excerpt (up to 300 characters) of the emails used in the research, so that you can see where a statement comes from. Only you can see these in playdesc, not your colleagues;</li>
+            <li>the time, subject and a short excerpt (up to 300 characters in total) of the first reply to an email. Only you can see the excerpt in playdesc, but your colleagues can see that and when a reply came.</li>
+          </ul>
+          We do not store complete emails from your mailbox.
+        </li>
+        <li><b>Disconnecting:</b> you can disconnect a mailbox at any time under “My mailbox”, which immediately deletes its tokens from our database and stops all reading. Summaries, excerpts and the log that are already saved are kept as described in section 11; contact us if you want them deleted earlier. You can also revoke access in your Google Account (myaccount.google.com/permissions) or Microsoft account settings.</li>
       </ul>
 
       <h2 id="google">6. Google API Services – Limited Use disclosure</h2>
@@ -163,8 +183,8 @@ export default function PrivacyPage() {
       </div>
       <p>Specifically, data obtained through Google APIs:</p>
       <ul>
-        <li>is used only to provide the user-facing feature you requested – sending the email you wrote from your Gmail account;</li>
-        <li>is not transferred to others except as necessary to provide that feature, to comply with law, or as part of a merger or acquisition with your notice;</li>
+        <li>is used only to provide the user-facing features described in section 5 – sending your emails, researching earlier contact with a company before you write, showing replies and letting you open emails you have sent;</li>
+        <li>is not transferred to others except as necessary to provide those features (including sending excerpts to the AI provider that writes your research summary and drafts, see section 7), to comply with law, or as part of a merger or acquisition with your notice;</li>
         <li>is not used for advertising, is not sold, and is not used to determine credit-worthiness or for lending purposes;</li>
         <li>is not used to develop, improve or train generalised or non-personalised AI or machine-learning models;</li>
         <li>is not read by humans, unless you give explicit consent for specific messages, it is necessary for security purposes (such as investigating abuse), or it is required by law.</li>
@@ -173,21 +193,24 @@ export default function PrivacyPage() {
       <h2 id="ai">7. AI features</h2>
       <p>
         playdesc can draft sales emails and email sequences. When you use these features, the relevant information – for example the
-        company name and description, recent signals, the recipient’s name and job title, your organisation’s sales context and saved
-        writing instructions – is sent to an AI provider to generate the text. Depending on your organisation’s settings this is
-        OpenAI (ChatGPT) or Anthropic (Claude), either through the customer’s own API account or through ours.
+        company name and description, recent signals, the recipient’s name and job title, your organisation’s sales context, saved writing instructions, and what the research has
+        found in your CRM, your mailbox (short excerpts, see section 5), LinkedIn profiles and web searches – is sent to an AI provider to generate the text. Depending on your organisation’s settings this is
+        OpenAI (ChatGPT) or Anthropic (Claude), either through the customer’s own API account or through ours. If both are connected, the
+        other one is used when the first has run out of credits.
       </p>
       <ul>
-        <li>AI output is a draft. A person always reviews it, and nothing is sent until a user clicks “Send”.</li>
+        <li>AI output is a draft. Nothing is sent until a user has chosen to send or schedule it.</li>
         <li>We use the providers’ business API services, under which submitted data is not used to train their models according to their terms.</li>
-        <li>Data received from Google APIs (section 6) is never sent to AI providers.</li>
+        <li>Excerpts of emails from a connected Gmail or Microsoft mailbox are sent to the AI provider only for the research and drafting described in section 5, never to train AI models.</li>
       </ul>
 
       <h2 id="integrations">8. Integrations you choose to connect</h2>
       <p>
-        Customers can connect a CRM (HubSpot or Attio), send data to playdesc via webhooks (for example from Clay), and connect playdesc
-        to Claude or ChatGPT through an MCP connector. When an integration is connected, data flows between playdesc and that service as
-        needed for the feature, for example syncing companies and contacts or logging an “emailed” activity in the CRM. The customer
+        Customers can connect a CRM (HubSpot or Attio), Clay (to receive signals and look up contact details), LinkedIn through LinkupAPI (to
+        read profiles, send connection requests and messages, and show the LinkedIn inbox), Slack (to post new signals in a channel), send
+        data to playdesc via webhooks or our API, and connect playdesc to Claude or ChatGPT through an MCP connector. When an integration is connected, data flows between playdesc and that service as
+        needed for the feature, for example syncing companies and contacts or logging an “emailed” activity in the CRM. For LinkedIn we save the messages
+        you send through playdesc and a short excerpt of the first reply; the rest of the inbox is shown directly from LinkedIn. The customer
         decides which integrations to use, and the processing in those services is governed by the customer’s agreement with that provider.
       </p>
 
@@ -198,8 +221,8 @@ export default function PrivacyPage() {
         <tbody>
           <tr><td>Vercel Inc.</td><td>Hosting and running the application</td><td>Application functions run in Stockholm, Sweden (EU); Vercel is a US company – see section 10</td></tr>
           <tr><td>Supabase Inc.</td><td>Database and user authentication</td><td>US company – see section 10</td></tr>
-          <tr><td>OpenAI, L.L.C. / Anthropic, PBC</td><td>Generating email drafts (only when AI features are used)</td><td>US – see section 10</td></tr>
-          <tr><td>Google LLC / Microsoft Corporation</td><td>Sign-in with Google/Microsoft and sending email from a mailbox you connect</td><td>US – see section 10</td></tr>
+          <tr><td>OpenAI, L.L.C. / Anthropic, PBC</td><td>Research summaries, web searches, message drafts and source references (only when AI features are used)</td><td>US – see section 10</td></tr>
+          <tr><td>Google LLC / Microsoft Corporation</td><td>Sign-in with Google/Microsoft, and sending and reading email in a mailbox you connect</td><td>US – see section 10</td></tr>
         </tbody>
       </table>
       <p>
@@ -219,6 +242,8 @@ export default function PrivacyPage() {
       <ul>
         <li><b>User accounts:</b> for as long as you have access to playdesc. When a user is removed or a customer agreement ends, account data is deleted or anonymised within 90 days, unless we must keep it longer by law.</li>
         <li><b>Connected mailboxes:</b> until you disconnect them (tokens are deleted immediately) or your account is removed.</li>
+        <li><b>Text of scheduled emails:</b> until the email has been sent, or at most 30 days after the planned time if it is cancelled or cannot be sent.</li>
+        <li><b>Research summaries and email excerpts (section 5):</b> until the company is deleted in playdesc or the customer account ends, then deleted within 90 days.</li>
         <li><b>Log of sent emails and activity history:</b> for as long as the customer account is active, then deleted within 90 days.</li>
         <li><b>Customer data (companies, contacts, signals, context files):</b> according to the customer’s instructions; it can be deleted by the customer at any time and is deleted within 90 days after the customer agreement ends.</li>
         <li><b>Technical logs:</b> kept by our hosting provider for a limited period, normally no longer than 30 days.</li>

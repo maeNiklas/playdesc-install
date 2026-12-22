@@ -43,7 +43,7 @@ export async function processDueEmails(limit = 100) {
     }
     try {
       const sent = await sendMail(m.user_email, { to: m.to_email, toName: m.to_name, subject: m.subject, body: m.body }, m.mailbox_id);
-      await db.from('scheduled_emails').update({ status: 'sent', sent_at: new Date().toISOString(), error: null }).eq('id', m.id);
+      await db.from('scheduled_emails').update({ status: 'sent', sent_at: new Date().toISOString(), error: null, body: '' }).eq('id', m.id);
       await db.from('email_sends').insert({
         tenant_id: m.tenant_id, user_email: m.user_email, company_id: m.company_id, contact_id: m.contact_id,
         to_email: m.to_email, from_address: sent.from, subject: m.subject, provider: sent.provider, provider_message_id: sent.id || null,
@@ -58,5 +58,17 @@ export async function processDueEmails(limit = 100) {
       else { results.retried++; track(m.tenant_id, 'emails_retried'); trackWarning(m.tenant_id, `Email to ${m.to_email} will be retried: ${err}`); }
     }
   }
+  await purgeEmailTexts();
   return results;
+}
+
+/** Integritetspolicyn: texten sparas inte efter utskick, och högst 30 dagar för mejl som avbrutits eller misslyckats. */
+async function purgeEmailTexts() {
+  const db = createAdminClient();
+  const old = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const results = await Promise.all([
+    db.from('scheduled_emails').update({ body: '' }).eq('status', 'sent').neq('body', ''),
+    db.from('scheduled_emails').update({ body: '' }).in('status', ['cancelled', 'failed']).neq('body', '').lt('send_at', old),
+  ]);
+  for (const r of results) if (r.error) console.error('purge email texts', r.error.message);
 }
