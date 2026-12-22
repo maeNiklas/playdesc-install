@@ -70,6 +70,7 @@ export default async function SettingsPage({ params, searchParams }: { params: P
   const namedLists = tab === 'calllist' ? await listCallLists(ctx.tenant.id) : [];
   const health = tab === 'health' ? await tenantJobHealth(ctx.tenant.id, integrations as any) : [];
   const jobLog = tab === 'health' ? await tenantJobLog(ctx.tenant.id) : [];
+  const keptTexts = tab === 'health' ? await createAdminClient().from('scheduled_emails').select('id', { count: 'exact', head: true }).eq('tenant_id', ctx.tenant.id).eq('status', 'sent').neq('body', '') : null;
   const sendingRules = tab === 'sending' ? await Promise.all([getSendingSettings(ctx.tenant.id), getLinkedInSettings(ctx.tenant.id)]) : null;
   const blocklist = tab === 'blocklist' ? await listBlocklist(ctx.tenant.id, { quarantine: false }) : [];
   const signalCount = tab === 'data' ? (await createAdminClient().from('events').select('id', { count: 'exact', head: true }).eq('tenant_id', ctx.tenant.id)).count ?? 0 : 0;
@@ -200,6 +201,10 @@ export default async function SettingsPage({ params, searchParams }: { params: P
               </table>
             </div>
             <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>“Not running” = the job has not run within its interval. Emails are only sent weekdays 08:30–17:00 Swedish time.</p>
+          </div>}
+          {tab === 'health' && <div className="card">
+            <h2>Email texts</h2>
+            <p className="muted" style={{ margin: 0 }}>The text of a scheduled email is deleted from playdesc when it has been sent. Sent emails with their text still stored: {keptTexts?.error || keptTexts?.count == null ? <b className="err-text">could not be checked</b> : <b className={keptTexts.count ? 'err-text' : undefined}>{keptTexts.count}</b>}</p>
           </div>}
           {tab === 'health' && <div className="card">
             <h2>Job log</h2>
