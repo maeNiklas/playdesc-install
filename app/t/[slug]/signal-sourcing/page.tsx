@@ -36,6 +36,9 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
   const model = toModelId(s.model) || toModelId(openai?.config?.model) || DEFAULT_MODELS.openai;
   const ro = !ctx.canManage;
   const base = `/t/${slug}`;
+  // Så många bolag hinns med per dygn i praktiken: oftast tar tokens slut före antalet bolag.
+  const perCompany = usage.companies ? usage.tokens / usage.companies : 0;
+  const capacity = Math.max(1, Math.min(s.companies_per_day, perCompany ? Math.floor(s.max_tokens_per_day / perCompany) : s.companies_per_day));
 
   return (
     <div className="app">
@@ -99,7 +102,8 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
                     <input type="radio" name="target" value="all" defaultChecked={s.target === 'all'} /> All companies in the database
                   </label>
                   <span style={{ fontSize: 13 }}>★ <Link href={`${base}/companies?focus=1`}>{fmt(targets.focus)} hyperfocus {targets.focus === 1 ? 'company' : 'companies'}</Link> <span className="muted">– always searched first, whatever you choose above, and for all signal types.</span></span>
-                  {targets.focus > s.companies_per_day * s.focus_recheck_days && <div className="notice err">You have more hyperfocus companies ({fmt(targets.focus)}) than the daily limit has room for, so they are searched less often than you chose and nothing else is searched. Raise “Companies per day”.</div>}
+                  {targets.focus > capacity * s.focus_recheck_days && <div className="notice err">You have {fmt(targets.focus)} hyperfocus companies, but your daily limits only have room for about {fmt(capacity)} searches a day. They are searched less often than you chose, and other companies are not searched at all. Raise the limits below, or keep fewer companies in hyperfocus.</div>}
+                  {targets.focus > 0 && targets.focus <= capacity * s.focus_recheck_days && <span className="muted" style={{ fontSize: 12 }}>They use about {fmt(Math.ceil(targets.focus / s.focus_recheck_days))} of the roughly {fmt(capacity)} searches a day your limits have room for.</span>}
                 </div>
               </div>
 
