@@ -42,6 +42,7 @@ export async function saveSourcing(slug: string, fd: FormData) {
     instructions: String(fd.get('instructions') ?? '').slice(0, 3000),
     lookback_days: int(fd.get('lookback_days'), 1, 365, 30),
     recheck_days: int(fd.get('recheck_days'), 1, 365, 7),
+    focus_recheck_days: int(fd.get('focus_recheck_days'), 1, 365, 1),
     companies_per_day: int(fd.get('companies_per_day'), 1, 1000, 20),
     max_tokens_per_day: int(fd.get('max_tokens_per_day'), 1000, 50_000_000, 300_000),
     model,

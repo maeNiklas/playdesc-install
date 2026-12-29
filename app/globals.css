@@ -1015,3 +1015,20 @@ a.dir-name:hover { color: var(--accent); }
 .sent-open { text-align: left; padding: 0; }
 .sent-date { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .slog-filters .sent-date input { flex: 0 0 auto; }
+
+/* Hyperfokus */
+.dir-tag.focus { background: #4c1d95; color: #fff; text-transform: none; letter-spacing: 0; }
+.hf-star { flex: none; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: #94a3b8; font-size: 19px; line-height: 1; cursor: pointer; }
+.hf-star:hover { background: var(--hover); color: #7c3aed; }
+.hf-star.on, .hf-mark { color: #7c3aed; }
+.hf-btn.on, .hf-pill.on { background: #ede9fe; border-color: #a78bfa; color: #4c1d95; font-weight: 600; }
+.hf-pill { cursor: pointer; font: inherit; }
+.hf-panel { display: grid; gap: 12px; padding: 14px 16px; margin-bottom: 14px; }
+.hf-add { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; font-size: 13px; }
+.hf-add label { display: grid; gap: 5px; flex: 1; min-width: 260px; font-weight: 600; }
+.hf-add textarea, .hf-notes textarea { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; font: inherit; font-weight: 400; resize: vertical; }
+.hf-preview { display: block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; margin-top: 3px; }
+.hf-notes { display: grid; gap: 10px; }
+.hf-note { padding: 11px 14px; border: 1px solid var(--line); border-left: 3px solid #7c3aed; border-radius: 10px; }
+.hf-note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.55; }
+.hf-note footer { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 7px; font-size: 12px; color: var(--muted); }

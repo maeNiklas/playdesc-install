@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { evaluateFit } from '../t/[slug]/companies/actions';
+import { setHyperfocus } from '../t/[slug]/companies/focus-actions';
 import { bulkDeleteCompanies, bulkDeleteContacts, bulkSetSourcing, bulkUnfollow, companiesOfContacts } from '../t/[slug]/bulk-actions';
 
 type Sel = { ids: string[]; picked: Set<string>; toggle: (id: string) => void; setAll: (on: boolean) => void; clear: () => void };
@@ -104,6 +105,8 @@ export function CompanyBulkBar({ slug, canDelete, ai, crm }: { slug: string; can
     <Bar msg={msg} prog={fit.prog} onStop={fit.stop}>
       <button className="btn-primary" disabled={busy || !ai} title={ai ? 'Research each company on the web and grade it against your Context' : 'Connect an AI account under Settings first'}
         onClick={async () => { const list = ids(); setMsg(null); s.clear(); setMsg({ text: await fit.run(list) }); }}>✦ Evaluate fit</button>
+      <button className="btn" disabled={busy} onClick={() => act(() => setHyperfocus(slug, ids(), true), (k) => `${plural(k)} in hyperfocus.`)}>★ Hyperfocus</button>
+      <button className="btn" disabled={busy} onClick={() => act(() => setHyperfocus(slug, ids(), false), (k) => `Hyperfocus removed from ${plural(k)}.`)}>Remove hyperfocus</button>
       <button className="btn" disabled={busy} onClick={() => act(() => bulkSetSourcing(slug, ids(), true), (k) => `${plural(k)} added to Signal Sourcing.`)}>◎ Add to Signal Sourcing</button>
       <button className="btn" disabled={busy} onClick={() => act(() => bulkSetSourcing(slug, ids(), false), (k) => `${plural(k)} removed from Signal Sourcing.`)}>Remove from Signal Sourcing</button>
       <button className="btn" disabled={busy} onClick={() => {

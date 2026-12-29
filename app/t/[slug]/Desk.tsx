@@ -22,6 +22,7 @@ import { DEFAULT_HOURS, dayOffName, followUpTime, hhmm, hoursLabel, isWorkingTim
 import { passesSensitivity, SENSITIVITY, type SensitivityLevel } from '@/lib/sensitivity';
 import { MessageFocus } from '../../components/MessageFocus';
 import { ResearchNote, shareResearch, type ResearchInfo } from '../../components/ResearchNote';
+import { CompanyNotes, HyperfocusButton } from '../../components/Hyperfocus';
 import { unfollowCompany } from './companies/sourcing-actions';
 import { cancelScheduledEmail, deleteEmailInstruction, draftEmail, openInCrm, scheduleDraftEmail, setCompanyHandled, sendDraftEmail, sendSequence, setEventStatus, sendToSlack, type DraftedEmail } from './actions';
 
@@ -53,6 +54,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
   const [type, setType] = useState('');
   const [sort, setSort] = useState<'score' | 'icp' | 'latest' | 'name'>('score');
   const [q, setQ] = useState('');
+  const [focusOnly, setFocusOnly] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState('');
   const now = useMemo(() => Date.now(), [events]);
@@ -77,6 +79,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
     r = r.filter((g) => (view === 'handled' ? g.all.length > g.active.length : g.active.length > 0));
     if (view === 'hot') r = r.filter((g) => g.score >= 12);
     const list = (g: Group) => (view === 'handled' ? g.all.filter((e) => !g.active.includes(e)) : g.active);
+    if (focusOnly) r = r.filter((g) => g.c.hyperfocus_at);
     if (type) r = r.filter((g) => list(g).some((e) => e.type === type));
     if (q) {
       const s = q.toLowerCase();
@@ -89,7 +92,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
       name: (a: Group, b: Group) => a.c.name.localeCompare(b.c.name),
     };
     return r.map((g) => ({ g, list: list(g) })).sort((a, b) => sorters[sort](a.g, b.g));
-  }, [groups, owner, view, type, q, sort]);
+  }, [groups, owner, view, type, q, sort, focusOnly]);
   const mainRows = useMemo(() => rows.filter((r) => !belowReason.has(r.g.c.id)), [rows, belowReason]);
   const belowRows = useMemo(() => rows.filter((r) => belowReason.has(r.g.c.id)), [rows, belowReason]);
 
@@ -175,6 +178,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
               <option value="">All</option>
               {owners.map((o) => <option key={o} value={o}>{o === me ? `${o} (you)` : o}</option>)}
             </select></label>
+          <button type="button" className={`pill hf-pill${focusOnly ? ' on' : ''}`} aria-pressed={focusOnly} onClick={() => setFocusOnly(!focusOnly)}>★ Hyperfocus</button>
           <label className="pill" htmlFor="f-type"><span className="faint">Type</span>
             <select id="f-type" value={type} onChange={(e) => setType(e.target.value)}>
               <option value="">All</option>
@@ -220,7 +224,7 @@ export function Desk({ slug, view, me, companies, events: initial, crmLabel, aiE
                 )}
                 <tr className={`${selected === g.c.id ? 'sel' : ''}${below ? ' below' : ''}`} tabIndex={0}
                   onClick={() => setSelected(g.c.id)} onKeyDown={(e) => e.key === 'Enter' && setSelected(g.c.id)}>
-                  <td><div className="co"><Avatar name={g.c.name} />{g.c.quarantined_at && <span title={`In quarantine – do not contact: ${g.c.quarantine_reason ?? ''}`}>⛔</span>}{g.c.name}{below && <span className="chip below-chip">{below}</span>}</div></td>
+                  <td><div className="co"><Avatar name={g.c.name} />{g.c.hyperfocus_at && <span className="hf-mark" title="Hyperfocus">★</span>}{g.c.quarantined_at && <span title={`In quarantine – do not contact: ${g.c.quarantine_reason ?? ''}`}>⛔</span>}{g.c.name}{below && <span className="chip below-chip">{below}</span>}</div></td>
                   <td title={latest.title}>{latest.title}</td>
                   <td>{types.slice(0, 3).map((t) => <TypeChip key={t} t={t} />)}{types.length > 3 && <span className="muted">+{types.length - 3}</span>}</td>
                   <td className="pulse-cell"><MiniPulse evs={list} now={now} /></td>
@@ -323,7 +327,7 @@ function Insights({ rows, now, open, types }: { rows: Group[]; now: number; open
               <span className="rank">#{i + 1}</span>
               <ScoreRing score={g.score} h={h} />
               <div>
-                <div className="name">{g.c.quarantined_at && <span title={`In quarantine – do not contact: ${g.c.quarantine_reason ?? ''}`} style={{ marginRight: 4 }}>⛔</span>}{g.c.name}</div>
+                <div className="name">{g.c.hyperfocus_at && <span className="hf-mark" title="Hyperfocus" style={{ marginRight: 4 }}>★</span>}{g.c.quarantined_at && <span title={`In quarantine – do not contact: ${g.c.quarantine_reason ?? ''}`} style={{ marginRight: 4 }}>⛔</span>}{g.c.name}</div>
                 <div className="why">{lead.title}</div>
                 <div className="foot">
                   <IcpPill c={g.c} />
@@ -689,6 +693,7 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
                 ? <a className="btn" href={c.crm_url} target="_blank" rel="noreferrer">Open in {crmLabel} ↗</a>
                 : <button className="btn" onClick={toCrm} disabled={crmBusy}>{crmBusy ? 'Creating…' : `Create in ${crmLabel}`}</button>)}
               <button className="btn" onClick={onUnfollow} title="Stop searching this company for signals – it moves to Companies → Not followed">✕ Stop following</button>
+              <HyperfocusButton slug={slug} companyId={c.id} name={c.name} on={Boolean(c.hyperfocus_at)} />
               <QuarantineButton slug={slug} companyId={c.id} name={c.name} quarantined={Boolean(c.quarantined_at)} />
             </div>
           </div>
@@ -727,6 +732,8 @@ function Drawer({ g, now, slug, crmLabel, aiEnabled, linkedinEnabled, clayEnable
 
         {c.quarantined_at && <div className="dz-warn quar"><b>⛔ In quarantine – do not contact anyone at {c.name}.</b> {c.quarantine_reason}{c.quarantined_by ? <span style={{ opacity: .75 }}> · by {c.quarantined_by}</span> : null}</div>}
         {c.fit_disqualified && <div className="dz-warn"><b>Disqualified by your ICP criteria.</b> {c.fit_summary}</div>}
+
+        {c.hyperfocus_at && <section className="dz-card"><h3>★ Hyperfocus notes</h3><CompanyNotes key={c.id} slug={slug} companyId={c.id} /></section>}
 
         {aiEnabled && <PrecontactBrief slug={slug} companyId={c.id} companyName={c.name} />}
 

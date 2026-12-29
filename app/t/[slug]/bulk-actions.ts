@@ -43,7 +43,7 @@ export async function bulkUnfollow(slug: string, ids: string[]): Promise<Result>
   let count = 0;
   for (let i = 0; i < list.length; i += 200) {
     const chunk = list.slice(i, i + 200);
-    const { data, error } = await db.from('companies').update({ in_sourcing: false, unfollowed_at: now, unfollowed_by: ctx.email })
+    const { data, error } = await db.from('companies').update({ in_sourcing: false, hyperfocus_at: null, hyperfocus_by: null, unfollowed_at: now, unfollowed_by: ctx.email })
       .eq('tenant_id', ctx.tenant.id).in('id', chunk).select('id');
     if (error) return { error: error.message, count };
     count += data?.length ?? 0;

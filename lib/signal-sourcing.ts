@@ -15,6 +15,8 @@ export type SourcingTarget = 'fit' | 'audience' | 'all';
 export type SourcingSettings = {
   enabled: boolean; target: SourcingTarget; fit_grades: string[]; company_list: string; company_ids: string[];
   signal_types: EventType[]; instructions: string; lookback_days: number; recheck_days: number;
+  /** Hyperfokusbolag söks om efter så här många dagar (oftare än övriga). */
+  focus_recheck_days: number;
   companies_per_day: number; max_tokens_per_day: number; model: string;
   updated_by: string | null; updated_at: string | null;
 };
@@ -26,7 +28,7 @@ export const SOURCING_GRADES = ['A', 'B', 'C', 'D'] as const;
 export const DEFAULT_SOURCING: SourcingSettings = {
   enabled: false, target: 'audience', fit_grades: ['A', 'B'], company_list: '', company_ids: [],
   signal_types: ['funding', 'hiring', 'leadership_change', 'expansion', 'acquisition', 'product_launch'],
-  instructions: '', lookback_days: 30, recheck_days: 7, companies_per_day: 20, max_tokens_per_day: 300_000, model: '',
+  instructions: '', lookback_days: 30, recheck_days: 7, focus_recheck_days: 1, companies_per_day: 20, max_tokens_per_day: 300_000, model: '',
   updated_by: null, updated_at: null,
 };
 
@@ -60,7 +62,7 @@ export async function getSourcingSettings(tenantId: string): Promise<SourcingSet
   return {
     enabled: Boolean(data.enabled), target: data.target === 'list' ? 'audience' : data.target, fit_grades: data.fit_grades ?? [], company_list: data.company_list ?? '',
     company_ids: data.company_ids ?? [], signal_types: (data.signal_types ?? []).filter((t: string) => (EVENT_TYPES as readonly string[]).includes(t)),
-    instructions: data.instructions ?? '', lookback_days: data.lookback_days, recheck_days: data.recheck_days,
+    instructions: data.instructions ?? '', lookback_days: data.lookback_days, recheck_days: data.recheck_days, focus_recheck_days: Math.min(data.focus_recheck_days ?? 1, data.recheck_days),
     companies_per_day: data.companies_per_day, max_tokens_per_day: data.max_tokens_per_day, model: data.model ?? '',
     updated_by: data.updated_by, updated_at: data.updated_at,
   };
@@ -98,16 +100,22 @@ export async function usageLast24h(tenantId: string) {
 export async function countTargets(tenantId: string, s: SourcingSettings) {
   const db = createAdminClient();
   const due = new Date(Date.now() - s.recheck_days * DAY).toISOString();
-  const base = () => scoped(db.from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId), s);
-  const [{ count: total }, { count: waiting }] = await Promise.all([
-    base(), base().or(`sourced_at.is.null,sourced_at.lt.${due}`),
+  const focusDue = new Date(Date.now() - s.focus_recheck_days * DAY).toISOString();
+  const head = () => db.from('companies').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId);
+  const [a, b, c, d] = await Promise.all([
+    scoped(head(), s), scoped(head(), s).or(`sourced_at.is.null,sourced_at.lt.${due}`),
+    focused(head()), focused(head()).or(`sourced_at.is.null,sourced_at.lt.${focusDue}`),
   ]);
-  return { total: total ?? 0, due: waiting ?? 0 };
+  return { total: (a.count ?? 0) + (c.count ?? 0), due: (b.count ?? 0) + (d.count ?? 0), focus: c.count ?? 0, focusDue: d.count ?? 0 };
 }
 
-function scoped(q: any, s: SourcingSettings) {
+/** Hyperfokusbolagen: söks alltid, oavsett vilket urval kunden valt. */
+export const focused = (q: any) => q.is('unfollowed_at', null).not('hyperfocus_at', 'is', null);
+
+/** Kundens valda urval, utom hyperfokusbolagen som har ett eget intervall. */
+export function scoped(q: any, s: Pick<SourcingSettings, 'target' | 'fit_grades'>) {
   // Bolag som användaren slutat följa söks aldrig, oavsett urval.
-  q = q.is('unfollowed_at', null);
+  q = q.is('unfollowed_at', null).is('hyperfocus_at', null);
   if (s.target === 'fit') return q.in('fit_grade', s.fit_grades.length ? s.fit_grades : ['A']);
   if (s.target === 'audience') return q.eq('in_sourcing', true);
   return q;
@@ -116,14 +124,21 @@ function scoped(q: any, s: SourcingSettings) {
 async function pickCompanies(tenantId: string, s: SourcingSettings, n: number) {
   const db = createAdminClient();
   const due = new Date(Date.now() - s.recheck_days * DAY).toISOString();
-  const { data } = await scoped(db.from('companies').select('id, name, domain, country, description').eq('tenant_id', tenantId), s)
-    .or(`sourced_at.is.null,sourced_at.lt.${due}`).order('sourced_at', { ascending: true, nullsFirst: true }).order('fit_score', { ascending: false, nullsFirst: false }).limit(n);
-  return (data ?? []) as { id: string; name: string; domain: string | null; country: string | null; description: string | null }[];
+  const focusDue = new Date(Date.now() - s.focus_recheck_days * DAY).toISOString();
+  const cols = () => db.from('companies').select('id, name, domain, country, description').eq('tenant_id', tenantId);
+  type Row = { id: string; name: string; domain: string | null; country: string | null; description: string | null };
+  // Hyperfokus först; resten av omgången går till övriga bolag.
+  const { data: f } = await focused(cols()).or(`sourced_at.is.null,sourced_at.lt.${focusDue}`).order('sourced_at', { ascending: true, nullsFirst: true }).limit(n);
+  const first = ((f ?? []) as Row[]).map((c) => ({ ...c, focus: true }));
+  if (first.length >= n) return first;
+  const { data } = await scoped(cols(), s)
+    .or(`sourced_at.is.null,sourced_at.lt.${due}`).order('sourced_at', { ascending: true, nullsFirst: true }).order('fit_score', { ascending: false, nullsFirst: false }).limit(n - first.length);
+  return [...first, ...((data ?? []) as Row[]).map((c) => ({ ...c, focus: false }))];
 }
 
 type FoundSignal = { type?: string; title?: string; summary?: string; url?: string; date?: string; relevance?: string; contact_name?: string; contact_title?: string };
 
-function buildPrompt(c: { name: string; domain: string | null; country: string | null; description: string | null }, s: SourcingSettings, tenantContext: string, listening: string) {
+function buildPrompt(c: { name: string; domain: string | null; country: string | null; description: string | null }, s: SourcingSettings, tenantContext: string, listening: string, focus = false) {
   const since = new Date(Date.now() - s.lookback_days * DAY).toISOString().slice(0, 10);
   const types = s.signal_types.map((t) => `${t} (${TYPE_LABELS[t]})`).join(', ');
   return `You are a B2B sales researcher. Search the web for recent buying signals about ONE company.
@@ -135,7 +150,7 @@ ${listening ? `\nWHAT WE LISTEN FOR:\n${listening.slice(0, 2500)}\n` : ''}${tena
 Rules:
 - Only real, verifiable events about this exact company (check the name and website – ignore namesakes).
 - Every signal needs a source URL. Do not guess or invent anything. If nothing relevant is found, return an empty list.
-- At most 5 signals, most relevant first.
+- At most ${focus ? 8 : 5} signals, most relevant first.${focus ? '\n- This is a key account we follow very closely: search several angles (news, press releases, the company website, job ads, people changes) and include smaller events too, with the right relevance.' : ''}
 
 Answer with ONLY this JSON, no other text:
 {"signals":[{"type":"one of: ${s.signal_types.join(', ')}","title":"short headline","summary":"1-2 sentences on what happened and why it matters","url":"source URL","date":"YYYY-MM-DD","relevance":"strong|medium|weak","contact_name":"only if the signal is about a named person","contact_title":"their role"}]}`;
@@ -203,7 +218,7 @@ function parseSignals(text: string): FoundSignal[] {
   if (start < 0 || end <= start) return [];
   try {
     const d = JSON.parse(text.slice(start, end + 1));
-    return Array.isArray(d.signals) ? d.signals.slice(0, 5) : [];
+    return Array.isArray(d.signals) ? d.signals.slice(0, 8) : [];
   } catch { return []; }
 }
 
@@ -237,7 +252,9 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
     const model = engines[engine].model;
     const run = { tenant_id: tenantId, company_id: c.id, company_name: c.name, trigger: opts.trigger, model, tokens_in: 0, tokens_out: 0, signals_found: 0, signals_created: 0, error: null as string | null };
     try {
-      const prompt = buildPrompt(c, s, tenantContext, listening.content);
+      // Hyperfokus: alla signaltyper och en bredare sökning.
+      const cs = c.focus ? { ...s, signal_types: SOURCING_TYPES } : s;
+      const prompt = buildPrompt(c, cs, tenantContext, listening.content, c.focus);
       let out;
       for (;;) {
         try { out = await engines[engine].run(prompt); break; } catch (e) {
@@ -255,7 +272,7 @@ export async function runSourcing(tenantId: string, opts: { trigger: 'cron' | 'm
       const found = parseSignals(out.text);
       run.signals_found = found.length;
       for (const f of found) {
-        const type = (s.signal_types as string[]).includes(String(f.type)) ? f.type as EventType : null;
+        const type = (cs.signal_types as string[]).includes(String(f.type)) ? f.type as EventType : null;
         if (!type || !f.title || !f.url) continue;
         const when = f.date ? Date.parse(f.date) : NaN;
         if (!isNaN(when) && when < since - DAY) continue;

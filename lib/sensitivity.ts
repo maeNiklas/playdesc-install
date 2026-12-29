@@ -25,13 +25,15 @@ export function signalStrength(e: { base_score: number; relevance?: string | nul
 
 export function passesSensitivity(
   e: { base_score: number; relevance?: string | null; details?: unknown },
-  c: { icp_fit?: number | null; fit_disqualified?: boolean | null } | undefined,
+  c: { icp_fit?: number | null; fit_disqualified?: boolean | null; hyperfocus_at?: string | null } | undefined,
   level: SensitivityLevel,
 ) {
   // Manuellt tillagda företag/personer (t.ex. via MCP) ska alltid synas.
   // Signal Sourcing-träffar på bevakade bolag ska alltid hamna i desken.
   const d = e.details as { added_via?: string; sourced_via?: string } | null | undefined;
   if (d?.added_via || d?.sourced_via) return true;
+  // Hyperfokus: inget sorteras bort som för svagt.
+  if (c?.hyperfocus_at) return true;
   const s = SENSITIVITY[level];
   if (s.hideDisqualified && c?.fit_disqualified) return false;
   return signalStrength(e, c) >= s.min;

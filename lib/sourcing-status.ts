@@ -1,6 +1,6 @@
 import 'server-only';
 import { createAdminClient } from './supabase/admin';
-import { countTargets, getSourcingSettings, runsPerDay, usageLast24h, type SourcingResult } from './signal-sourcing';
+import { countTargets, focused, getSourcingSettings, runsPerDay, scoped, usageLast24h, type SourcingResult, type SourcingSettings } from './signal-sourcing';
 import { getIntegrationWithSecret } from './integrations';
 
 const H = 3_600_000;
@@ -38,14 +38,14 @@ export async function sourcingStatus(tenantId: string): Promise<SourcingStatus> 
   const db = createAdminClient();
   const s = await getSourcingSettings(tenantId);
   const since24 = new Date(Date.now() - DAY).toISOString();
-  const [usage, targets, openai, claude, { data: cron }, { data: window }, { data: nextDue }] = await Promise.all([
+  const [usage, targets, openai, claude, { data: cron }, { data: window }, nextDue] = await Promise.all([
     usageLast24h(tenantId), countTargets(tenantId, s),
     getIntegrationWithSecret(tenantId, { provider: 'openai' }), getIntegrationWithSecret(tenantId, { provider: 'anthropic' }),
     db.from('cron_runs').select('started_at, status, summary, error').eq('job', 'signal-sourcing').order('started_at', { ascending: false }).limit(48),
     // Körningar under senaste dygnet, äldst först: när den äldsta faller ur fönstret frigörs utrymme i dygnstaket.
     db.from('signal_sourcing_runs').select('started_at, tokens_in, tokens_out').eq('tenant_id', tenantId).gte('started_at', since24).order('started_at', { ascending: true }).limit(5000),
     // Det bolag som står på tur först när inget står på tur nu.
-    scopedNext(tenantId, s.target, s.fit_grades),
+    nextDueAt(tenantId, s),
   ]);
   const runs = (cron ?? []) as { started_at: string; status: string; summary: Record<string, SourcingResult> | null; error: string | null }[];
   const now = Date.now();
@@ -121,10 +121,10 @@ export async function sourcingStatus(tenantId: string): Promise<SourcingStatus> 
     resumesAt: iso(nextRun),
   };
   if (!targets.due) {
-    const nd = (nextDue as any)?.sourced_at ? Date.parse((nextDue as any).sourced_at) + s.recheck_days * DAY : null;
+    const nd = nextDue;
     return {
       ...base, tone: 'wait', headline: 'Up to date – waiting for the next re-check',
-      why: `All ${targets.total} ${targets.total === 1 ? 'company has' : 'companies have'} been searched within the last ${s.recheck_days} days, so none is due yet.`,
+      why: `All ${targets.total} ${targets.total === 1 ? 'company has' : 'companies have'} been searched within the last ${s.recheck_days} days${targets.focus ? ` (hyperfocus companies within ${s.focus_recheck_days === 1 ? 'the last day' : `${s.focus_recheck_days} days`})` : ''}, so none is due yet.`,
       fix: s.recheck_days > 1 ? 'Lower “Check each company again after” below to search more often, or add more companies.' : null,
       resumesAt: iso(afterRun(nd)),
     };
@@ -137,10 +137,10 @@ export async function sourcingStatus(tenantId: string): Promise<SourcingStatus> 
   };
 }
 
-/** Det bolag i urvalet som sökts längst sedan (för att räkna ut när nästa blir aktuellt). */
-function scopedNext(tenantId: string, target: string, grades: string[]) {
-  let q: any = createAdminClient().from('companies').select('sourced_at').eq('tenant_id', tenantId).is('unfollowed_at', null).not('sourced_at', 'is', null);
-  if (target === 'fit') q = q.in('fit_grade', grades.length ? grades : ['A']);
-  if (target === 'audience') q = q.eq('in_sourcing', true);
-  return q.order('sourced_at', { ascending: true }).limit(1).maybeSingle();
+/** När nästa bolag blir aktuellt att söka igen: det som sökts längst sedan, i urvalet eller bland hyperfokusbolagen. */
+async function nextDueAt(tenantId: string, s: SourcingSettings): Promise<number | null> {
+  const q = () => createAdminClient().from('companies').select('sourced_at').eq('tenant_id', tenantId).not('sourced_at', 'is', null);
+  const [a, b] = await Promise.all([scoped(q(), s), focused(q())].map((x: any) => x.order('sourced_at', { ascending: true }).limit(1).maybeSingle())) as { data: { sourced_at: string } | null }[];
+  const t = [a.data && Date.parse(a.data.sourced_at) + s.recheck_days * DAY, b.data && Date.parse(b.data.sourced_at) + s.focus_recheck_days * DAY].filter((x): x is number => Boolean(x));
+  return t.length ? Math.min(...t) : null;
 }

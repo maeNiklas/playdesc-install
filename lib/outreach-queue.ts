@@ -12,7 +12,7 @@ export type QueueItem = {
   name: string; title: string | null; company: string; domain: string | null;
   email: boolean; linkedin: boolean;
   why: string; whyId: string; whyAt: string; personal: boolean; more: number;
-  fitGrade: string | null; score: number;
+  fitGrade: string | null; score: number; focus: boolean;
 };
 
 /** Hur länge en person hålls borta från kön efter att man nått ut. */
@@ -67,7 +67,7 @@ export async function loadQueue(tenantId: string, sort: QueueSort, limit = 150):
         contactId: p.id, companyId: c.id, name: p.full_name, title: p.title, company: c.name, domain: c.domain,
         email: Boolean(p.email), linkedin: Boolean(p.linkedin_url),
         why: short(top.title), whyId: top.id, whyAt: top.occurred_at, personal: Boolean(own), more: evs.length - 1,
-        fitGrade: c.fit_grade ?? null,
+        fitGrade: c.fit_grade ?? null, focus: Boolean(c.hyperfocus_at),
         // En signal om just personen väger tyngre än en om bolaget.
         score: Math.round(score * (own ? 1.3 : 1)),
       });

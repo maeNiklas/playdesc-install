@@ -66,7 +66,7 @@ function signalMessage(e: EventForSlack, link: string) {
   return { text: `New signal – ${co?.name ?? ''}: ${e.title}`, blocks, unfurl_links: false, unfurl_media: false };
 }
 
-const EVENT_SEL = 'id, received_at, title, summary, url, type, source, occurred_at, company_id, base_score, relevance, details, companies(name, domain, fit_grade, fit_score, icp_fit, fit_disqualified), contacts(full_name, title)';
+const EVENT_SEL = 'id, received_at, title, summary, url, type, source, occurred_at, company_id, base_score, relevance, details, companies(name, domain, fit_grade, fit_score, icp_fit, fit_disqualified, hyperfocus_at), contacts(full_name, title)';
 
 async function tenantSlug(tenantId: string) {
   const { data } = await createAdminClient().from('tenants').select('slug').eq('id', tenantId).maybeSingle();

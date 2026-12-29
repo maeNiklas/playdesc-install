@@ -98,6 +98,8 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
                   <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                     <input type="radio" name="target" value="all" defaultChecked={s.target === 'all'} /> All companies in the database
                   </label>
+                  <span style={{ fontSize: 13 }}>★ <Link href={`${base}/companies?focus=1`}>{fmt(targets.focus)} hyperfocus {targets.focus === 1 ? 'company' : 'companies'}</Link> <span className="muted">– always searched first, whatever you choose above, and for all signal types.</span></span>
+                  {targets.focus > s.companies_per_day * s.focus_recheck_days && <div className="notice err">You have more hyperfocus companies ({fmt(targets.focus)}) than the daily limit has room for, so they are searched less often than you chose and nothing else is searched. Raise “Companies per day”.</div>}
                 </div>
               </div>
 
@@ -113,6 +115,7 @@ export default async function SignalSourcingPage({ params, searchParams }: { par
                 <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 10 }}>
                   <label>Look back (days)<br /><input type="number" name="lookback_days" min={1} max={365} defaultValue={s.lookback_days} style={{ width: 120 }} /></label>
                   <label>Check each company again after (days)<br /><input type="number" name="recheck_days" min={1} max={365} defaultValue={s.recheck_days} style={{ width: 120 }} /></label>
+                  <label>★ Hyperfocus companies again after (days)<br /><input type="number" name="focus_recheck_days" min={1} max={365} defaultValue={s.focus_recheck_days} style={{ width: 120 }} /></label>
                 </div>
                 <label style={{ display: 'block', marginTop: 10 }}>Extra instructions (optional)<br />
                   <textarea name="instructions" rows={3} defaultValue={s.instructions} placeholder="E.g. focus on Nordic news, ignore job ads for interns" style={{ width: '100%' }} />

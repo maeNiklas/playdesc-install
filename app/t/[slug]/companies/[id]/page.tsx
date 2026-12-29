@@ -10,6 +10,10 @@ import { BlockedIcon } from '../../../../components/BlockedIcon';
 import { ContactEmailField } from '../../../../components/ContactEmailField';
 import { ContactLinkedInField } from '../../../../components/ContactLinkedInField';
 import { notFound } from 'next/navigation';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { getSourcingSettings } from '@/lib/signal-sourcing';
+import { CompanyNotes, HyperfocusButton } from '../../../../components/Hyperfocus';
+import type { CompanyNote } from '../focus-actions';
 import { getTenantContext } from '@/lib/auth';
 import { SOURCE_LABELS, STATUS_LABELS, TYPE_COLOR, TYPE_LABELS } from '@/lib/desk';
 import { getEmailDefaults } from '@/lib/email-settings';
@@ -28,9 +32,9 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
   const { slug, id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const ctx = await getTenantContext(slug);
-  const [{ data: c }, { data: events }, emailDefaults, integrations, { data: activities }] = await Promise.all([
+  const [{ data: c }, { data: events }, emailDefaults, integrations, { data: activities }, { data: notes }, sourcing] = await Promise.all([
     ctx.supabase.from('companies')
-      .select('id, name, domain, country, description, industry, employees, owner_email, linkedin_url, crm_url, created_at, fit_score, fit_grade, fit_summary, fit_reasons, fit_sources, fit_evaluated_at, fit_evaluated_by, fit_disqualified, fit_disqualified_reason, fit_qualifiers_met, fit_revenue_bonus, org_number, revenue_tkr, profit_tkr, financial_year, financials_source_url, financials_at, revenue_icp_match, revenue_icp_note, is_reference, reference_note, in_sourcing, unfollowed_at, quarantined_at, quarantine_reason, quarantined_by, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at)')
+      .select('id, name, domain, country, description, industry, employees, owner_email, linkedin_url, crm_url, created_at, fit_score, fit_grade, fit_summary, fit_reasons, fit_sources, fit_evaluated_at, fit_evaluated_by, fit_disqualified, fit_disqualified_reason, fit_qualifiers_met, fit_revenue_bonus, org_number, revenue_tkr, profit_tkr, financial_year, financials_source_url, financials_at, revenue_icp_match, revenue_icp_note, is_reference, reference_note, in_sourcing, hyperfocus_at, hyperfocus_by, sourced_at, unfollowed_at, quarantined_at, quarantine_reason, quarantined_by, people_lookup_status, people_lookup_at, contacts(id, full_name, title, email, phone, linkedin_url, email_language, email_sequence_steps, email_lookup_status, email_lookup_at, linkedin_lookup_status, linkedin_lookup_at)')
       .eq('tenant_id', ctx.tenant.id).eq('id', id).maybeSingle(),
     ctx.supabase.from('events')
       .select('id, type, title, summary, details, subject, url, occurred_at, source, status, contact_id')
@@ -39,6 +43,8 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
     listIntegrations(ctx.tenant.id),
     ctx.supabase.from('activities').select('id, type, direction, subject, note, outcome, actor, occurred_at, source, contacts(full_name)')
       .eq('tenant_id', ctx.tenant.id).eq('company_id', id).order('occurred_at', { ascending: false }).limit(50),
+    createAdminClient().from('company_notes').select('id, body, created_by, created_at, updated_at').eq('tenant_id', ctx.tenant.id).eq('company_id', id).order('created_at', { ascending: false }).limit(200),
+    getSourcingSettings(ctx.tenant.id),
   ]);
   const linkedin = integrations.some((i) => i.provider === 'linkupapi');
   const clay = integrations.some((i) => i.provider === 'clay');
@@ -68,7 +74,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
             </div>
           )}
           <div className="card">
-            <h2>{c.name}{c.quarantined_at && <span className="dir-tag quar" style={{ marginLeft: 8, verticalAlign: 'middle' }} title={c.quarantine_reason ?? undefined}>⛔ Quarantine</span>}</h2>
+            <h2>{c.name}{c.hyperfocus_at && <span className="dir-tag focus" style={{ marginLeft: 8, verticalAlign: 'middle' }}>★ Hyperfocus</span>}{c.quarantined_at && <span className="dir-tag quar" style={{ marginLeft: 8, verticalAlign: 'middle' }} title={c.quarantine_reason ?? undefined}>⛔ Quarantine</span>}</h2>
             <dl className="fields">
               <dt>Domain</dt><dd>{c.domain ? <a href={`https://${c.domain}`} target="_blank" rel="noreferrer">{c.domain}</a> : '–'}</dd>
               <dt>Country</dt><dd>{c.country ?? '–'}</dd>
@@ -90,6 +96,11 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
                 {c.org_number ? <>From {c.financials_source_url ? <a href={c.financials_source_url} target="_blank" rel="noreferrer">allabolag.se</a> : 'allabolag.se'}</> : 'Not found on allabolag.se'} · {new Date(c.financials_at).toLocaleDateString('en-GB', { timeZone: 'Europe/Stockholm', day: 'numeric', month: 'short', year: 'numeric' })}
               </dd></>}
             </dl>
+            <div className="acts" style={{ alignItems: 'center' }}>
+              <HyperfocusButton slug={slug} companyId={c.id} name={c.name} on={Boolean(c.hyperfocus_at)} />
+              <span className="muted" style={{ fontSize: 12 }}>{!c.hyperfocus_at ? 'Watch this company more closely than others.'
+                : <>{sourcing.enabled ? `Searched ${sourcing.focus_recheck_days === 1 ? 'every day' : `every ${sourcing.focus_recheck_days} days`}, before other companies.` : 'Signal Sourcing is turned off, so it is not searched automatically.'}{c.sourced_at ? ` Last searched ${new Date(c.sourced_at).toLocaleString('en-GB', { timeZone: 'Europe/Stockholm', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.` : ''}{c.hyperfocus_by ? ` Added by ${c.hyperfocus_by}.` : ''}</>} <Link href={`/t/${slug}/companies?focus=1`}>All hyperfocus companies</Link></span>
+            </div>
             <AllabolagButton slug={slug} companyId={c.id} done={Boolean(c.org_number)} enabled={hasAi} />
             {linkedin && <div><EnrichFromLinkedIn slug={slug} companyId={c.id} /></div>}
             {crmRow && <CrmSyncButton slug={slug} companyId={c.id} label={crmRow.provider === 'hubspot' ? 'HubSpot' : 'Attio'} />}
@@ -109,12 +120,17 @@ export default async function CompanyPage({ params }: { params: Promise<{ slug: 
               <button className="btn">↺ Follow again</button>
               <span className="muted" style={{ fontSize: 12 }}>You stopped following this company {new Date(c.unfollowed_at).toLocaleDateString('en-GB', { timeZone: 'Europe/Stockholm', day: 'numeric', month: 'short', year: 'numeric' })} – it is not searched by Signal Sourcing. <Link href={`/t/${slug}/companies?unfollowed=1`}>Not followed</Link></span>
             </form>
-            ) : (
+            ) : c.hyperfocus_at ? null : (
             <form action={setInSourcing.bind(null, slug, c.id, !c.in_sourcing)} className="acts" style={{ alignItems: 'center' }}>
               <button className="btn">{c.in_sourcing ? '✓ In Signal Sourcing – remove' : '+ Add to Signal Sourcing'}</button>
               <span className="muted" style={{ fontSize: 12 }}>{c.in_sourcing ? 'This company is searched for new signals automatically.' : 'Search this company for new signals automatically.'} <Link href={`/t/${slug}/signal-sourcing`}>Settings</Link></span>
             </form>
             )}
+          </div>
+
+          <div className="card" id="notes">
+            <h2>Notes ({notes?.length ?? 0})</h2>
+            <CompanyNotes key={c.id} slug={slug} companyId={c.id} initial={(notes ?? []) as CompanyNote[]} />
           </div>
 
           <div className="card">

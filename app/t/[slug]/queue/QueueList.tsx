@@ -77,7 +77,7 @@ export function QueueList({ slug, items, companies, sort, mode, aiEnabled, mailb
           <span className="oq-av big">{initials(it.name)}</span>
           <div style={{ minWidth: 0 }}>
             <h2 className="oq-person">{it.name}</h2>
-            <div className="muted oq-sub">{it.title ?? 'Title unknown'} · <b style={{ color: 'inherit' }}>{it.company}</b>{it.fitGrade && <span className="oq-grade">ICP {it.fitGrade}</span>}</div>
+            <div className="muted oq-sub">{it.title ?? 'Title unknown'} · <b style={{ color: 'inherit' }}>{it.company}</b>{it.focus && <span className="dir-tag focus" style={{ marginLeft: 6 }}>★ Hyperfocus</span>}{it.fitGrade && <span className="oq-grade">ICP {it.fitGrade}</span>}</div>
             <div className="oq-chans">
               <span className={`oq-ch ${it.email ? '' : 'off'}`}>✉</span><span className="muted">{it.email ? 'Email' : 'No email'}</span>
               <span className={`oq-ch li ${it.linkedin ? '' : 'off'}`}>in</span><span className="muted">{it.linkedin ? 'LinkedIn' : 'No LinkedIn'}</span>

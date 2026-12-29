@@ -128,6 +128,7 @@ export const TOOLS: Tool[] = [
         only_unrated: { type: 'boolean', description: 'Only companies whose ICP fit has not been evaluated yet' },
         references_only: { type: 'boolean', description: 'Only reference customers (examples of the ideal customer)' },
         in_signal_sourcing: { type: 'boolean', description: 'true = only companies in the Signal Sourcing audience, false = only companies not in it' },
+        hyperfocus_only: { type: 'boolean', description: 'Only companies in hyperfocus – the key accounts the user follows more closely than others' },
         include_disqualified: { type: 'boolean', default: false, description: 'Include companies marked as disqualified' },
         sort: { type: 'string', enum: ['fit', 'name', 'recently_added'], default: 'fit' },
         limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
@@ -140,7 +141,7 @@ export const TOOLS: Tool[] = [
       const db = createAdminClient();
       const limit = Math.min(Number(a.limit) || 50, 200), offset = Math.max(Number(a.offset) || 0, 0);
       let q = db.from('companies')
-        .select('id, name, domain, country, industry, employees, description, fit_grade, fit_score, fit_summary, fit_disqualified, is_reference, in_sourcing, crm_url, contacts(count)', { count: 'exact' })
+        .select('id, name, domain, country, industry, employees, description, fit_grade, fit_score, fit_summary, fit_disqualified, is_reference, in_sourcing, hyperfocus_at, crm_url, contacts(count)', { count: 'exact' })
         .eq('tenant_id', ctx.tenant.id);
       const clean = (v: unknown) => String(v ?? '').replace(/[%_,()]/g, '').trim();
       if (clean(a.query)) q = q.or(`name.ilike.%${clean(a.query)}%,domain.ilike.%${clean(a.query)}%`);
@@ -151,6 +152,7 @@ export const TOOLS: Tool[] = [
       if (a.only_unrated) q = q.is('fit_score', null);
       if (a.references_only) q = q.eq('is_reference', true);
       if (typeof a.in_signal_sourcing === 'boolean') q = q.eq('in_sourcing', a.in_signal_sourcing);
+      if (a.hyperfocus_only) q = q.not('hyperfocus_at', 'is', null);
       if (!a.include_disqualified) q = q.eq('fit_disqualified', false);
       q = a.sort === 'name' ? q.order('name') : a.sort === 'recently_added' ? q.order('created_at', { ascending: false })
         : q.order('fit_score', { ascending: false, nullsFirst: false }).order('name');
@@ -164,7 +166,7 @@ export const TOOLS: Tool[] = [
           company_id: c.id, name: c.name, domain: c.domain, country: c.country, industry: c.industry, employees: c.employees,
           description: c.description ? String(c.description).slice(0, 300) : null,
           icp_fit: c.fit_grade ? { grade: c.fit_grade, score: c.fit_score, summary: c.fit_summary } : null,
-          reference_customer: Boolean(c.is_reference), disqualified: Boolean(c.fit_disqualified), in_signal_sourcing: Boolean(c.in_sourcing),
+          reference_customer: Boolean(c.is_reference), disqualified: Boolean(c.fit_disqualified), in_signal_sourcing: Boolean(c.in_sourcing), hyperfocus: Boolean(c.hyperfocus_at),
           contacts: c.contacts?.[0]?.count ?? 0, crm_url: c.crm_url ?? null,
           playdesc_url: `${ctx.origin}/t/${ctx.tenant.slug}/companies/${c.id}`,
         })),

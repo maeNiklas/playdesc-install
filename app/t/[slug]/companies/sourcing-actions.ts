@@ -28,7 +28,7 @@ export async function unfollowCompany(slug: string, companyId: string): Promise<
   const ctx = await getTenantContext(slug);
   const db = createAdminClient();
   const now = new Date().toISOString();
-  const { error } = await db.from('companies').update({ in_sourcing: false, unfollowed_at: now, unfollowed_by: ctx.email })
+  const { error } = await db.from('companies').update({ in_sourcing: false, hyperfocus_at: null, hyperfocus_by: null, unfollowed_at: now, unfollowed_by: ctx.email })
     .eq('tenant_id', ctx.tenant.id).eq('id', companyId);
   if (error) return { error: error.message };
   const { data } = await db.from('events').update({ status: 'dismissed', handled_at: now, snoozed_until: null })
